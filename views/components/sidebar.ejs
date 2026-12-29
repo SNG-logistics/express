@@ -87,12 +87,16 @@
     </a>
     <% } %>
 
+    <% if(locals.financeAccess?.owner){ %><a href="/accounting/owner" class="sidebar-link <%=currentPath==='/accounting/owner'?'active':''%>"><i class="fa-solid fa-crown"></i><span>ศูนย์ควบคุม Owner</span></a><% } %>
     <% if (can.viewFinancials) { %>
-    <a href="/billing"
-       class="sidebar-link <%= currentPath.startsWith('/billing') ? 'active' : '' %>">
-      <i class="fa-solid fa-file-invoice-dollar"></i>
-      <span><%= t('nav.billing') %></span>
-    </a>
+    <% for(const [path,label,icon] of [
+      ['overview','ภาพรวมการเงิน','chart-column'],['funds','เงินลงทุนพี่ตุ้ยและพี่เก่ง','coins'],
+      ['?mode=in#entry','บันทึกรายรับ','circle-plus'],['?mode=out#entry','บันทึกรายจ่าย','circle-minus'],
+      ['trips','ต้นทุนต่อรอบรถ','truck-fast'],['due','ลูกหนี้และยอดค้างรับ','file-invoice-dollar'],
+      ['?mode=history#ledger','ประวัติรายการ','book'],['profit','สรุปกำไร–ขาดทุน','chart-line']
+    ]) { %>
+      <a href="<%=path.startsWith('?mode=out')?(can.addExpense?'/expenses/new':'/expenses'):'/accounting/'+path%>" class="sidebar-link <%=currentPath==='/accounting/'+path?'active':''%>"><i class="fa-solid fa-<%=icon%>"></i><span><%=label%></span></a>
+    <% } %>
     <% } %>
 
     <% if (can.viewCustoms) { %>
@@ -103,18 +107,6 @@
     </a>
     <% } %>
 
-    <% if (can.viewFinancials) { %>
-    <a href="/expenses"
-       class="sidebar-link <%= (currentPath.startsWith('/expenses') && !currentPath.includes('/pl')) ? 'active' : '' %>">
-      <i class="fa-solid fa-wallet text-amber-400"></i>
-      <span>บัญชีรายจ่าย</span>
-    </a>
-    <a href="/expenses/pl"
-       class="sidebar-link <%= currentPath.includes('/expenses/pl') ? 'active' : '' %>">
-      <i class="fa-solid fa-chart-line text-emerald-400"></i>
-      <span>รายงานกำไร-ขาดทุน</span>
-    </a>
-    <% } %>
     <% } %>
 
     <%# Section: จัดการ %>

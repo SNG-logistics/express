@@ -1,7 +1,34 @@
+import { businessDate, rateCalendar, lastClose } from '../services/accountingDays.js';
+import { randomUUID } from 'node:crypto';
+import { createBatchEntries, convertAmount, listWalletsWithBalances } from '../services/accountingService.js';
+import {permissions} from '../middleware/financePolicy.js'
+import {validSource} from '../constants/finance.js'
+import {activeExpense,reportRows} from '../services/books053.js'
+const canChooseWallet=user=>permissions(user).post
+async function expenseCycles() {
+  const [cycles] = await pool.query("SELECT currency,state FROM capital_cycles WHERE state IN ('SUBMITTED','CLOSED')");
+  return cycles;
+}
 import pool from '../config/db.js';
 import fs from 'fs';
-import path from 'path';
 import { getCompanySettings } from '../services/companySettingsService.js';
+
+async function expenseTotals(whereStr,params) {
+  const at = await rateCalendar();
+  const [groups] = await pool.query(`
+    SELECT DATE_FORMAT(COALESCE(e.expense_date,e.created_at),'%Y-%m-%d') AS day,
+      e.currency,SUM(e.amount) AS amount
+    FROM expenses e ${whereStr} GROUP BY day,e.currency`,params);
+  const totals = {thb:0,lak:0,usd:0};
+  for (const row of groups) {
+    const rates = at(row.day);
+    const value = convertAmount(row.amount,row.currency,rates);
+    totals.thb += value.thb;
+    totals.lak += value.lak;
+    totals.usd += value.thb / rates.usd_thb;
+  }
+  return totals;
+}
 
 const CATEGORY_MAP = {
   'CAPITAL': 'เงินลงทุน/ก่อตั้ง (CAPEX)',
@@ -9,24 +36,32 @@ const CATEGORY_MAP = {
   'ADMIN': 'รายจ่ายบริหาร (Admin)'
 };
 
+async function hasFinanceProofsTable() {
+  const [rows] = await pool.query(
+    "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'finance_proofs' LIMIT 1"
+  );
+  return rows.length > 0;
+}
+
+const payerName=v=>typeof v==='string'?v.trim().slice(0,120):'';
+const expenseQuery=({category,paid_by,start_date,end_date,trip_id})=>new URLSearchParams({
+  category:Object.hasOwn(CATEGORY_MAP,category)?category:'CAPITAL',
+  paid_by:payerName(paid_by),trip_id:/^[1-9]\d*$/.test(trip_id)?trip_id:'',
+  start_date:/^\d{4}-\d{2}-\d{2}$/.test(start_date)?start_date:'',
+  end_date:/^\d{4}-\d{2}-\d{2}$/.test(end_date)?end_date:''
+});
 export async function index(req, res) {
   try {
-    const { paid_by, trip_id, start_date, end_date, category } = req.query;
-
-    let whereClauses = [];
-    let params = [];
+    const {category,paid_by,trip_id,start_date,end_date}=Object.fromEntries(expenseQuery(req.query));
+    const page=/^[1-9]\d{0,5}$/.test(req.query.page)?Number(req.query.page):1;
+    const hasProofTable = await hasFinanceProofsTable();
+    const whereClauses = ["e.category = ?", activeExpense];
+    const params=[category];
+    if(trip_id){whereClauses.push('e.trip_id=?');params.push(trip_id)}
 
     if (paid_by && paid_by.trim() !== '') {
       whereClauses.push("e.paid_by = ?");
       params.push(paid_by.trim());
-    }
-    if (trip_id && trip_id.trim() !== '') {
-      whereClauses.push("e.trip_id = ?");
-      params.push(Number(trip_id));
-    }
-    if (category && category.trim() !== '' && ['CAPITAL','TRIP','ADMIN'].includes(category.trim())) {
-      whereClauses.push("e.category = ?");
-      params.push(category.trim());
     }
     if (start_date && start_date.trim() !== '') {
       whereClauses.push("e.expense_date >= ?");
@@ -37,55 +72,54 @@ export async function index(req, res) {
       params.push(end_date.trim());
     }
 
-    const whereStr = whereClauses.length > 0 ? "WHERE " + whereClauses.join(" AND ") : "";
+    const whereStr = "WHERE " + whereClauses.join(" AND ");
 
-    // 1. Fetch expenses
+    // 1. Fetch expenses (with optional finance_proofs id for direct preview/download)
+    const proofSelect = hasProofTable
+      ? "(SELECT fp.id FROM finance_proofs fp WHERE ((fp.source='E' AND fp.source_id=e.id) OR (fp.source='L' AND EXISTS (SELECT 1 FROM ledger_entries ll WHERE ll.id=fp.source_id AND ll.expense_id=e.id))) ORDER BY fp.id DESC LIMIT 1) AS proof_file_id"
+      : "NULL AS proof_file_id";
     const [expenses] = await pool.query(`
-      SELECT e.*, u.name as created_by_name, t.trip_no 
+      SELECT e.*, u.name as created_by_name, t.trip_no, w.name AS wallet_name, ${proofSelect},
+        (SELECT CAST(l.id AS CHAR) FROM ledger_entries l
+          WHERE l.expense_id = e.id AND l.entry_type = 'EXPENSE'
+            AND NOT EXISTS (SELECT 1 FROM accounting_history h WHERE h.ledger_id = l.id AND h.action = 'CANCEL')
+          ORDER BY l.id DESC LIMIT 1) AS ledger_entry_id
       FROM expenses e
       LEFT JOIN users u ON e.created_by = u.id
       LEFT JOIN trips t ON e.trip_id = t.id
+      LEFT JOIN account_wallets w ON w.id = e.wallet_id
       ${whereStr}
-      ORDER BY e.expense_date DESC, e.created_at DESC
-      LIMIT 500
-    `, params);
+      ORDER BY e.expense_date DESC, e.created_at DESC, e.id DESC
+      LIMIT 500 OFFSET ?
+    `, [...params,(page-1)*500]);
 
-    // 2. Calculate summaries
+    // 2. Calculate summaries for the selected category and filters
     const [[summary]] = await pool.query(`
       SELECT 
-        SUM(CASE WHEN e.category = 'CAPITAL' AND (e.currency = 'THB' OR e.currency IS NULL) THEN e.amount ELSE 0 END) as total_capital_thb,
-        SUM(CASE WHEN e.category = 'CAPITAL' AND e.currency = 'LAK' THEN e.amount ELSE 0 END) as total_capital_lak,
-        SUM(CASE WHEN e.category = 'CAPITAL' AND e.currency = 'USD' THEN e.amount ELSE 0 END) as total_capital_usd,
-        SUM(CASE WHEN e.category = 'TRIP' AND (e.currency = 'THB' OR e.currency IS NULL) THEN e.amount ELSE 0 END) as total_trip_thb,
-        SUM(CASE WHEN e.category = 'TRIP' AND e.currency = 'LAK' THEN e.amount ELSE 0 END) as total_trip_lak,
-        SUM(CASE WHEN e.category = 'TRIP' AND e.currency = 'USD' THEN e.amount ELSE 0 END) as total_trip_usd,
-        SUM(CASE WHEN e.category = 'ADMIN' AND (e.currency = 'THB' OR e.currency IS NULL) THEN e.amount ELSE 0 END) as total_admin_thb,
-        SUM(CASE WHEN e.category = 'ADMIN' AND e.currency = 'LAK' THEN e.amount ELSE 0 END) as total_admin_lak,
-        SUM(CASE WHEN e.category = 'ADMIN' AND e.currency = 'USD' THEN e.amount ELSE 0 END) as total_admin_usd,
+        SUM(CASE WHEN e.currency = 'THB' OR e.currency IS NULL THEN e.amount ELSE 0 END) as total_capital_thb,
+        SUM(CASE WHEN e.currency = 'LAK' THEN e.amount ELSE 0 END) as total_capital_lak,
+        SUM(CASE WHEN e.currency = 'USD' THEN e.amount ELSE 0 END) as total_capital_usd,
         SUM(CASE WHEN e.currency = 'THB' OR e.currency IS NULL THEN e.amount ELSE 0 END) as grand_total_thb,
         SUM(CASE WHEN e.currency = 'LAK' THEN e.amount ELSE 0 END) as grand_total_lak,
-        SUM(CASE WHEN e.currency = 'USD' THEN e.amount ELSE 0 END) as grand_total_usd
+        SUM(CASE WHEN e.currency = 'USD' THEN e.amount ELSE 0 END) as grand_total_usd,
+        COUNT(*) as row_count
       FROM expenses e
       ${whereStr}
     `, params);
 
-    // Get latest exchange rates
-    const [[rateTHB_LAK]] = await pool.query(
-      `SELECT rate FROM exchange_rates WHERE pair = 'THB_LAK' ORDER BY created_at DESC LIMIT 1`
-    );
-    const [[rateUSD_THB]] = await pool.query(
-      `SELECT rate FROM exchange_rates WHERE pair = 'USD_THB' ORDER BY created_at DESC LIMIT 1`
-    );
+    const converted = await expenseTotals(whereStr,params);
 
     // Distinct list of payers for filters
     const [payers] = await pool.query(`
-      SELECT DISTINCT paid_by 
-      FROM expenses 
-      WHERE paid_by IS NOT NULL AND paid_by != '' 
-      ORDER BY paid_by ASC
-    `);
+      SELECT DISTINCT e.paid_by 
+      FROM expenses e
+      WHERE e.category=?
+        AND e.paid_by IS NOT NULL AND e.paid_by != '' 
+      ORDER BY e.paid_by ASC
+    `,[category]);
+    if(paid_by&&!payers.some(p=>p.paid_by===paid_by))payers.unshift({paid_by});
 
-    // Trips for filters
+    // Trips for filters (kept empty-safe for template compatibility)
     const [trips] = await pool.query(`
       SELECT id, trip_no 
       FROM trips 
@@ -94,14 +128,14 @@ export async function index(req, res) {
     `);
 
     res.render('expenses/index', {
+      cycles: await expenseCycles(),
       user: req.session.user,
-      title: 'จัดการบัญชี/รายจ่าย',
+      title:CATEGORY_MAP[category],
+      page,backQuery:expenseQuery(req.query).toString(),
       expenses,
       summary,
-      rates: {
-        thb_lak: Number(rateTHB_LAK?.rate) || 580,
-        usd_thb: Number(rateUSD_THB?.rate) || 36,
-      },
+      converted,
+      foundingOnly: true,
       CATEGORY_MAP,
       payers,
       trips,
@@ -110,7 +144,7 @@ export async function index(req, res) {
         trip_id: trip_id || '',
         start_date: start_date || '',
         end_date: end_date || '',
-        category: category || ''
+        category
       },
       flash: req.session.flash,
       error: null
@@ -126,7 +160,7 @@ export async function exportExcel(req, res) {
   try {
     const { paid_by, trip_id, start_date, end_date, category } = req.query;
 
-    let whereClauses = [];
+    let whereClauses = [activeExpense];
     let params = [];
 
     if (paid_by && paid_by.trim() !== '') {
@@ -154,7 +188,7 @@ export async function exportExcel(req, res) {
 
     // Fetch expenses
     const [expenses] = await pool.query(`
-      SELECT e.*, u.name as created_by_name, t.trip_no 
+      SELECT e.*, DATE_FORMAT(e.expense_date,'%Y-%m-%d') AS export_day, u.name as created_by_name, t.trip_no 
       FROM expenses e
       LEFT JOIN users u ON e.created_by = u.id
       LEFT JOIN trips t ON e.trip_id = t.id
@@ -181,11 +215,7 @@ export async function exportExcel(req, res) {
       FROM expenses e ${whereStr}
     `, params);
 
-    const [[rTHB_LAK]] = await pool.query("SELECT rate FROM exchange_rates WHERE pair='THB_LAK' ORDER BY created_at DESC LIMIT 1");
-    const [[rUSD_THB]] = await pool.query("SELECT rate FROM exchange_rates WHERE pair='USD_THB' ORDER BY created_at DESC LIMIT 1");
-    const thbLak = Number(rTHB_LAK?.rate) || 580;   // LAK per 1 THB
-    const usdThb = Number(rUSD_THB?.rate) || 36;    // THB per 1 USD
-    const thbEquiv = Number(s.all_thb) + (Number(s.all_lak) / thbLak) + (Number(s.all_usd) * usdThb);
+    const {thb:thbEquiv} = await expenseTotals(whereStr,params);
 
     const htmlEsc = (val) => (val === null || val === undefined) ? ''
       : String(val).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -203,7 +233,7 @@ export async function exportExcel(req, res) {
       `<td style="text-align:right">${fmtNum(usd)}</td></tr>`;
 
     const detailRows = expenses.map(exp => {
-      const d = exp.expense_date ? new Date(exp.expense_date).toISOString().split('T')[0] : '';
+      const d = exp.export_day || '';
       return `<tr><td>${htmlEsc(d)}</td>` +
         `<td>${htmlEsc(CATEGORY_MAP[exp.category] || exp.category)}</td>` +
         `<td>${htmlEsc(exp.type)}</td>` +
@@ -235,7 +265,7 @@ export async function exportExcel(req, res) {
         ${sumRow('รวมทั้งหมด', s.all_thb, s.all_lak, s.all_usd, true)}
       </table>
       <div class="big">รวมเทียบเท่า THB: ฿${fmtNum(thbEquiv)}</div>
-      <div class="meta">อัตราแลกเปลี่ยนที่ใช้: 1 THB = ${fmtNum(thbLak)} LAK · 1 USD = ${fmtNum(usdThb)} THB</div>
+      <div class="meta">ใช้อัตราตามวันที่จ่าย หากไม่มีใช้ค่าประมาณ 580 LAK/THB และ 36 THB/USD</div>
       <h3>รายละเอียดรายจ่าย</h3>
       <table>
         <tr><th>วันที่</th><th>หมวดหมู่</th><th>ประเภท</th><th>รายละเอียด</th><th>ยอดเงิน</th><th>สกุล</th><th>ผู้จ่าย/นักลงทุน</th><th>รอบรถ</th><th>ผู้บันทึก</th></tr>
@@ -246,7 +276,7 @@ export async function exportExcel(req, res) {
     const stamp = new Date().toISOString().split('T')[0];
     res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename=expenses_report_${stamp}.xls`);
-    res.send('﻿' + html);
+    res.send('' + html);
   } catch (err) {
     console.error('[Expenses.exportExcel]', err);
     res.status(500).send('Error exporting expenses');
@@ -271,9 +301,15 @@ export async function newExpense(req, res) {
       ORDER BY id DESC LIMIT 20
     `);
 
+    const backdated=permissions(req.session.user).owner&&req.query.backdate==='1';
     res.render('expenses/new', {
+      backdated, cutoff:await lastClose(pool),
+      preset:backdated?Object.fromEntries(expenseQuery(req.query)):null,
+      cycles: await expenseCycles(), today: businessDate(),
+      wallets: canChooseWallet(req.session.user) ? await listWalletsWithBalances() : null,
+      canPostBackdated: false,
       user: req.session.user,
-      title: 'บันทึกรายจ่ายใหม่',
+      title: 'บันทึกรายจ่ายใหม่', requestId: randomUUID(),
       selectedTrip,
       activeTrips,
       error: null
@@ -294,22 +330,22 @@ export async function create(req, res) {
       receipt_image = `/uploads/expenses/${req.file.filename}`;
     }
 
-    await pool.query(`
-      INSERT INTO expenses 
-      (category, type, description, amount, currency, paid_by, expense_date, trip_id, receipt_image, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      category,
-      type,
-      description || null,
-      Number(amount) || 0,
-      currency || 'THB',
-      paid_by || null,
-      expense_date || new Date().toISOString().split('T')[0],
-      (category === 'TRIP' && trip_id) ? Number(trip_id) : null,
-      receipt_image,
-      req.session.user.id
-    ]);
+    if(req.body.backdate==='1' && !permissions(req.session.user).owner)throw new RangeError('เฉพาะ Owner');
+    if(req.body.backdate==='1' && (!expense_date||!payerName(paid_by)))throw new RangeError('กรุณาระบุวันที่จ่ายจริงและผู้จ่าย');
+    const entryDate = expense_date || businessDate();
+    if (entryDate > businessDate()) {
+      throw new RangeError('ไม่สามารถบันทึกค่าใช้จ่ายล่วงหน้าได้');
+    }
+
+    if(!validSource(req.body.funding_source)) throw new RangeError('กรุณาเลือกแหล่งเงิน')
+    await createBatchEntries([{
+      funding_source:req.body.funding_source,
+      wallet_id: canChooseWallet(req.session.user) ? req.body.wallet_id : undefined,
+      entry_type: 'EXPENSE', category, title: type, description, amount,
+      currency: currency || 'THB', counterparty: paid_by,
+      entry_date: entryDate,
+      trip_id: category === 'TRIP' ? trip_id : null
+    }], req.session.user.id, req.body.requestId, receipt_image);
 
     req.session.flash = { type: 'success', message: 'บันทึกรายจ่ายเรียบร้อยแล้ว' };
 
@@ -318,10 +354,28 @@ export async function create(req, res) {
       return res.redirect(`/trips/${trip_id}`);
     }
 
-    res.redirect('/expenses');
+    if(req.body.backdate==='1'){
+      const filters=expenseQuery({...req.body,trip_id:category==='TRIP'?trip_id:''});
+      if((filters.get('start_date')&&entryDate<filters.get('start_date'))||(filters.get('end_date')&&entryDate>filters.get('end_date'))){
+        filters.set('start_date','');filters.set('end_date','');
+      }
+      return res.redirect('/expenses?'+filters.toString());
+    }
+    res.redirect('/expenses?category='+encodeURIComponent(category));
   } catch (err) {
-    console.error('[Expenses.create]', err);
-    req.session.flash = { type: 'error', message: 'เกิดข้อผิดพลาดในการบันทึกรายจ่าย' };
+    if(req.body.backdate==='1'&&permissions(req.session.user).owner&&err instanceof RangeError){
+      if(req.file?.path)await fs.promises.unlink(req.file.path).catch(()=>{});
+      req.session.flash={type:'error',message:err.message};
+      return res.redirect('/expenses/new?backdate=1&'+expenseQuery(req.body).toString());
+    }
+    if (err instanceof RangeError && req.file?.path) {
+      await fs.promises.unlink(req.file.path).catch(() => {});
+    }
+    if (!(err instanceof RangeError)) console.error('[Expenses.create]', err);
+    req.session.flash = { type: 'error', message: err instanceof RangeError ? err.message : 'เกิดข้อผิดพลาดในการบันทึกรายจ่าย' };
+    if (err instanceof RangeError && err.message.includes('หน้าเงินทุน') && permissions(req.session.user).post) {
+      return res.redirect('/accounting/capital?currency='+encodeURIComponent(req.body.currency||'THB'));
+    }
     res.redirect('/expenses/new');
   }
 }
@@ -331,29 +385,21 @@ export async function destroy(req, res) {
     const { id } = req.params;
     
     // Admins and Managers can delete
-    if (!['owner', 'admin', 'manager'].includes(req.session.user.role)) {
+    if (!permissions(req.session.user).manage) {
        req.session.flash = { type: 'error', message: 'ไม่มีสิทธิ์ลบรายการ' };
        return res.redirect('/expenses');
     }
 
-    const [[expense]] = await pool.query('SELECT receipt_image, trip_id FROM expenses WHERE id = ?', [id]);
-    
-    if (expense) {
-      if (expense.receipt_image) {
-        const filePath = path.join(process.cwd(), 'public', expense.receipt_image);
-        if (fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-        }
-      }
-      await pool.query('DELETE FROM expenses WHERE id = ?', [id]);
-      req.session.flash = { type: 'success', message: 'ลบรายการรายจ่ายแล้ว' };
-      
-      if (req.query.return_to === 'trip' && expense.trip_id) {
-         return res.redirect(`/trips/${expense.trip_id}`);
-      }
+    // Route legacy delete buttons through the audited cancellation form.
+    const [[entry]] = await pool.query(`SELECT l.id FROM ledger_entries l
+      WHERE l.expense_id=? AND l.entry_type='EXPENSE'
+        AND NOT EXISTS (SELECT 1 FROM accounting_history h WHERE h.ledger_id=l.id AND h.action='CANCEL')
+      ORDER BY l.id DESC LIMIT 1`, [id]);
+    if (!entry) {
+      req.session.flash = { type: 'error', message: 'ไม่พบรายการในสมุดบัญชี' };
+      return res.redirect('/expenses');
     }
-    
-    res.redirect('/expenses');
+    return res.redirect(303, '/accounting/entries/' + entry.id + '?cancel=1');
   } catch (err) {
     console.error('[Expenses.destroy]', err);
     req.session.flash = { type: 'error', message: 'เกิดข้อผิดพลาดในการลบ' };
@@ -366,7 +412,7 @@ export async function printReport(req, res) {
   try {
     const { paid_by, trip_id, start_date, end_date, category } = req.query;
 
-    let whereClauses = [];
+    let whereClauses = [activeExpense];
     let params = [];
 
     if (paid_by && paid_by.trim() !== '') {
@@ -413,17 +459,7 @@ export async function printReport(req, res) {
       ${whereStr}
     `, params);
 
-    // 3. Get latest exchange rates
-    const [[rateTHB_LAK]] = await pool.query(
-      `SELECT rate FROM exchange_rates WHERE pair = 'THB_LAK' ORDER BY created_at DESC LIMIT 1`
-    );
-    const [[rateUSD_THB]] = await pool.query(
-      `SELECT rate FROM exchange_rates WHERE pair = 'USD_THB' ORDER BY created_at DESC LIMIT 1`
-    );
-    const rates = {
-      thb_lak: Number(rateTHB_LAK?.rate) || 580,
-      usd_thb: Number(rateUSD_THB?.rate) || 36,
-    };
+    const converted = await expenseTotals(whereStr,params);
 
     // 4. Fetch company settings
     const company = await getCompanySettings();
@@ -432,7 +468,7 @@ export async function printReport(req, res) {
       layout: false,
       expenses,
       summary: summary || { grand_total_thb: 0, grand_total_lak: 0, grand_total_usd: 0 },
-      rates,
+      converted,
       company,
       filters: {
         paid_by: paid_by || '',
@@ -454,13 +490,8 @@ export async function printReport(req, res) {
 export async function plReport(req, res) {
   try {
     const { start_date, end_date, group_by, print, submitted } = req.query;
-    const now = new Date();
-    
-    // Default dates
-    // Default start_date is first day of current month to today
-    const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-    const todayStr = now.toISOString().split('T')[0];
-    
+    const todayStr = businessDate();
+    const firstDayOfMonth = todayStr.slice(0,8)+'01';
     const start = start_date || firstDayOfMonth;
     const end = end_date || todayStr;
     const groupBy = group_by || 'day'; // 'day', 'month', 'year'
@@ -471,75 +502,14 @@ export async function plReport(req, res) {
     const includeCapex = submitted ? (req.query.include_capex === '1') : true;
     const includeAdmin = submitted ? (req.query.include_admin === '1') : true;
 
-    // 1. Fetch latest exchange rates
-    const [[rateTHB_LAK]] = await pool.query(
-      `SELECT rate FROM exchange_rates WHERE pair = 'THB_LAK' ORDER BY created_at DESC LIMIT 1`
-    );
-    const [[rateUSD_THB]] = await pool.query(
-      `SELECT rate FROM exchange_rates WHERE pair = 'USD_THB' ORDER BY created_at DESC LIMIT 1`
-    );
-    const rates = {
-      thb_lak: Number(rateTHB_LAK?.rate) || 580,
-      usd_thb: Number(rateUSD_THB?.rate) || 36,
-    };
+    const at = await rateCalendar();
 
-    // 2. Fetch orders (revenue) created in range
-    const [orders] = await pool.query(`
-      SELECT id, job_no, price_amount, price_currency, status, created_at
-      FROM orders
-      WHERE created_at >= ? AND created_at <= ?
-        AND status NOT IN ('CUSTOMS_REJECTED', 'RETURN_TO_SENDER')
-      ORDER BY created_at ASC
-    `, [start + ' 00:00:00', end + ' 23:59:59']);
-
-    // 3. Fetch expenses (costs) created in range
-    const [expenses] = await pool.query(`
-      SELECT id, category, type, description, amount, currency, expense_date, trip_id
-      FROM expenses
-      WHERE expense_date >= ? AND expense_date <= ?
-      ORDER BY expense_date ASC
-    `, [start, end]);
+    const {orders,expenses,incomes}=await reportRows(start,end);
 
     // 4. Get company settings
     const company = await getCompanySettings();
 
-    // Helper functions for currency conversion
-    const convertAmount = (amount, cur) => {
-      const amt = Number(amount) || 0;
-      let thb = 0;
-      let lak = 0;
-      if (cur === 'THB' || !cur) {
-        thb = amt;
-        lak = amt * rates.thb_lak;
-      } else if (cur === 'LAK') {
-        thb = amt / rates.thb_lak;
-        lak = amt;
-      } else if (cur === 'USD') {
-        thb = amt * rates.usd_thb;
-        lak = (amt * rates.usd_thb) * rates.thb_lak;
-      } else {
-        thb = amt;
-        lak = amt * rates.thb_lak;
-      }
-      return { thb, lak };
-    };
-
-    const formatDateKey = (dateVal) => {
-      const d = new Date(dateVal);
-      if (isNaN(d.getTime())) return 'N/A';
-      
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      
-      if (groupBy === 'day') {
-        return `${y}-${m}-${day}`;
-      } else if (groupBy === 'year') {
-        return `${y}`;
-      } else {
-        return `${y}-${m}`;
-      }
-    };
+    const formatDateKey = day => day.slice(0, groupBy === 'year' ? 4 : groupBy === 'month' ? 7 : 10);
 
     // 5. Aggregate in JS based on groupBy level
     const plData = {}; // key: group key (e.g. '2026-06-02' or '2026-06' or '2026')
@@ -563,7 +533,6 @@ export async function plReport(req, res) {
           totalCostLak: 0,
           netProfitThb: 0,
           netProfitLak: 0,
-          marginPct: 0
         };
       }
       return plData[key];
@@ -572,24 +541,30 @@ export async function plReport(req, res) {
     // Process Revenues (orders)
     if (includeRevenue) {
       for (const order of orders) {
-        const key = formatDateKey(order.created_at);
+        const key = formatDateKey(order.fx_day);
         const g = getGroupObj(key);
-        const { thb, lak } = convertAmount(order.price_amount, order.price_currency);
+        const { thb, lak } = convertAmount(order.price_amount, order.currency, at(order.fx_day));
         g.orderCount += 1;
         g.revenueThb += thb;
         g.revenueLak += lak;
       }
     }
 
+    if(includeRevenue)for(const income of incomes){
+      const group=getGroupObj(formatDateKey(income.fx_day))
+      const converted=convertAmount(income.amount,income.currency,at(income.fx_day))
+      group.revenueThb+=converted.thb
+      group.revenueLak+=converted.lak
+    }
     // Process Expenses
     for (const exp of expenses) {
       if (exp.category === 'TRIP' && !includeOpex) continue;
       if (exp.category === 'CAPITAL' && !includeCapex) continue;
       if (exp.category === 'ADMIN' && !includeAdmin) continue;
 
-      const key = formatDateKey(exp.expense_date);
+      const key = formatDateKey(exp.fx_day);
       const g = getGroupObj(key);
-      const { thb, lak } = convertAmount(exp.amount, exp.currency);
+      const { thb, lak } = convertAmount(exp.amount, exp.currency, at(exp.fx_day));
 
       if (exp.category === 'TRIP') {
         g.tripCostThb += thb;
@@ -631,7 +606,6 @@ export async function plReport(req, res) {
     for (const g of list) {
       g.netProfitThb = g.revenueThb - g.totalCostThb;
       g.netProfitLak = g.revenueLak - g.totalCostLak;
-      g.marginPct = g.revenueThb > 0 ? (g.netProfitThb / g.revenueThb) * 100 : 0;
 
       // Add to grand totals
       grandRevenueThb += g.revenueThb;
@@ -651,7 +625,6 @@ export async function plReport(req, res) {
 
     const grandNetProfitThb = grandRevenueThb - grandTotalCostThb;
     const grandNetProfitLak = grandRevenueLak - grandTotalCostLak;
-    const grandMarginPct = grandRevenueThb > 0 ? (grandNetProfitThb / grandRevenueThb) * 100 : 0;
 
     const summary = {
       orderCount: grandOrderCount,
@@ -669,7 +642,6 @@ export async function plReport(req, res) {
       totalCostLak: grandTotalCostLak,
       netProfitThb: grandNetProfitThb,
       netProfitLak: grandNetProfitLak,
-      marginPct: grandMarginPct
     };
 
     const renderData = {
@@ -677,7 +649,7 @@ export async function plReport(req, res) {
       title: 'รายงานกำไร-ขาดทุน (P&L)',
       list,
       summary,
-      rates,
+
       company,
       filters: {
         start_date: start,

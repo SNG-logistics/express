@@ -132,6 +132,13 @@
 
       <!-- Page Content -->
       <main class="p-4 md:p-6 lg:p-8 flex-1">
+        <% if (typeof financeArchive !== 'undefined' && financeArchive) { %>
+          <aside class="p-4 mb-4 rounded-xl bg-amber-100 text-amber-900">
+            V1 · <%=lang==='lo'?'ອ່ານເທົ່ານັ້ນ':'อ่านอย่างเดียว'%>
+            <a class="underline" href="/accounting/v2/overview">SNG EXPRESS V2 →</a>
+          </aside>
+          <style>main form[method="post" i] button[type="submit" i],main form[method="post" i] input[type="submit" i]{display:none}</style>
+        <% } %>
         <%- body %>
       </main>
 

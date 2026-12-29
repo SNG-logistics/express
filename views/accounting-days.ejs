@@ -1,0 +1,78 @@
+<link rel="stylesheet" href="/css/accounting-records.css">
+<% const {day,cutoff,next,record,wallets,rates,locked,version}=report;
+const closed=Boolean(record?.closed_at);
+const ready=rates.thb_lak_date && rates.usd_thb_date;
+const fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const canEdit=manage && !locked && day<=today;
+function fields(){ %>
+<input type="hidden" name="_csrf" value="<%=csrfToken%>">
+<input type="hidden" name="day" value="<%=day%>">
+<input type="hidden" name="version" value="<%=version%>">
+<% } %>
+<div class="records">
+<nav><a href="/accounting">← สมุดบัญชี</a> · <a href="/accounting?start_date=<%=day%>&end_date=<%=day%>">ดูรายการของวันนี้</a></nav>
+<h1>จัดการรอบบัญชี · <%=day%></h1>
+<form method="get" action="/accounting/days">
+<label>วันที่ตามเวลาไทย<input type="date" name="day" required value="<%=day%>" max="<%=today%>"></label>
+<button>แสดงยอด</button>
+<% if(cutoff){ %> ปิดบัญชีถึง <a href="?day=<%=cutoff%>"><%=cutoff%></a>
+<% if(next<=today){ %> · <a href="?day=<%=next%>">วันแรกที่ยังเปิด <%=next%></a><% } } %>
+</form>
+<% if(owner){ %>
+<section>
+<h2>กำหนดวันสิ้นรอบ · Owner</h2>
+<p>เลือกวันที่ด้านบนแล้วกดแสดงยอด ตรวจนับยอดจริง ณ สิ้นวันนั้น แล้วกดยืนยันปิดยอดด้านล่าง เลือกข้ามวันได้ ระบบจะล็อกทุกวันถึงวันที่เลือก</p>
+<% if(plan.options.length){ %>
+<form action="/accounting/days/reopen" method="post">
+<h2>เปิดบัญชีเก่าเพื่อแก้ไข</h2>
+<input type="hidden" name="_csrf" value="<%=csrfToken%>">
+<input type="hidden" name="version" value="<%=plan.version%>">
+<label>ช่วงที่จะเปิดให้ผู้มีสิทธิ์เดิมแก้ไข<select name="first" required>
+<option value="">เลือกช่วงวันที่</option>
+<% for(const p of plan.options){ %><option value="<%=p.day%>"><%=p.start%> ถึง <%=plan.cutoff%> · <%=p.count%> ใบปิดรอบ</option><% } %>
+</select></label>
+<label>เหตุผล<textarea name="reason" required maxlength="500"></textarea></label>
+<label><input type="checkbox" name="confirm" value="yes" required> ยืนยันเปิดทั้งช่วง รวมใบปิดรอบหลังวันที่เลือก เก็บสำเนาเดิมในประวัติ</label>
+<button>เปิดช่วงที่เลือกเพื่อแก้ไข</button>
+</form>
+<% }else{ %><p>ไม่มีรอบที่ปิดในช่วงบัญชีนี้</p><% } %>
+<details><summary>ประวัติเปิดและปิด 30 ครั้งล่าสุด</summary>
+<% for(const e of events){ %><p><%=e.action==='CLOSE'?'ปิด':'เปิดใหม่'%> · <%=e.day%> · <%=e.name%> · <%=e.reason%> · <%=new Date(e.recorded_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})%></p><% } %>
+</details></section>
+<% } %>
+<section><h2>อัตราแลกเปลี่ยนสำหรับบัญชี</h2>
+<p>1 THB = <%=rates.thb_lak%> LAK · <%=rates.thb_lak_date || 'ค่าประมาณ'%></p>
+<p>1 USD = <%=rates.usd_thb%> THB · <%=rates.usd_thb_date || 'ค่าประมาณ'%></p>
+<small>อัตราที่กำหนดในหน้านี้ใช้แทนอัตราทั่วไปของวันนั้น และใช้ต่อไปจนมีอัตราใหม่</small>
+<% if(record){ %><p>ผู้บันทึกอัตรา <%=record.setter||record.set_by%></p><% } %>
+<% if(canEdit){ %>
+<form method="post" action="/accounting/days/rates">
+<% fields() %>
+<div class="fields">
+<label>กีบต่อ 1 บาท<input required type="number" name="thb_lak" step="0.0001" min="0.0001" value="<%=rates.thb_lak_date?rates.thb_lak:''%>"></label>
+<label>บาทต่อ 1 ดอลลาร์<input required type="number" name="usd_thb" step="0.0001" min="0.0001" value="<%=rates.usd_thb_date?rates.usd_thb:''%>"></label>
+</div><button>บันทึกอัตราวันนี้</button></form>
+<% } %></section>
+<% const canClose=owner && canEdit && ready && day>="2026-10-01" && wallets.length; %>
+<form action="/accounting/days/close" method="post">
+<h2><%=closed?'ปิดยอดแล้ว':locked?'ล็อกแล้ว · ไม่มีใบปิดแยกของวันนี้':'ตรวจนับเงิน'%></h2>
+<% if(closed){ %><p>ปิดโดย <%=record.closer||record.closed_by%> · <%=new Date(record.closed_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})%></p><p><%=record.note%></p><% } %>
+<div class="fields">
+<% for(const w of wallets){ %>
+<article><b><%=w.name%> · <%=w.currency%></b>
+<p>ยกมา <%=fmt(w.opening)%></p>
+<p>เข้า <%=fmt(w.inflow)%> · ออก <%=fmt(w.outflow)%></p>
+<p>คงเหลือ <b><%=fmt(w.closing)%></b></p>
+<% if(closed){ %><p>ตรวจนับ <%=fmt(w.counted)%></p><p>ส่วนต่าง <%=fmt(w.difference)%></p>
+<% } else if(canClose){ %><label>ยอดตรวจนับจริง<input name="counted[w<%=w.id%>]" required type="number" step="0.01"></label><% } %>
+</article><% } %></div>
+<% if(canClose){ fields() %>
+<label>หมายเหตุ (ต้องระบุเมื่อมีส่วนต่าง)<textarea name="note" maxlength="500"></textarea></label>
+<p>ส่วนต่างจะถูกเก็บไว้เพื่อตรวจสอบ ยอดยกมาวันถัดไปใช้ยอดตามบัญชี</p>
+<label><input type="checkbox" name="confirm" value="yes" required> ยืนยันล็อกทุกรายการถึงวันที่ <%=day%> รวมวันก่อนหน้า จนกว่า Owner จะเปิดรอบใหม่</label>
+<button>ยืนยันปิดยอด <%=day%></button>
+<% } else if(canEdit && !ready){ %><p>กรุณาบันทึกอัตราจริงให้ครบก่อนปิดยอด</p><% } %>
+</form>
+<section><h2>ประวัติ 30 วันล่าสุดที่บันทึก</h2>
+<% for(const d of recent){ %><p><a href="?day=<%=d.day%>"><%=d.day%></a> · <%=d.thb_lak%> LAK/THB · <%=d.usd_thb%> THB/USD · <%=d.closed_at?'ปิดยอดแล้ว':d.day<=cutoff?'ล็อกแล้ว':'บันทึกอัตรา'%></p><% } %>
+</section></div>

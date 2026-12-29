@@ -1,0 +1,33 @@
+<style>
+.fin{max-width:1100px;margin:auto;color:#e2e8f0}.fin h1{font-size:1.5rem;font-weight:700}.fin p{color:#abc1d5;margin:.6rem 0}.fin a{color:#67e8f9}.fin .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}.fin article{background:#112339;border:1px solid #304760;border-radius:16px;padding:18px;overflow-wrap:anywhere}.fin b{display:block;font-size:1.15rem}.fin section{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid #294056;font-variant-numeric:tabular-nums}.fin strong{color:#5eead4}.fin .loss{color:#fca5a5}
+</style>
+<div class="fin">
+<h1><%=title%></h1>
+<% if(financeAccess.owner){ %><a href="/accounting/days">ตั้งวันปิดรอบ / เปิดแก้บัญชีเก่า</a><% } %>
+<% if(page!=='funds'){ %><p>ตั้งแต่ 01/10/2026 ถึงวันนี้ · ใช้วันที่รอบรถและวันที่จ่ายสำหรับรายจ่ายนอกรอบ · แยกตามสกุลเงิน</p><% } %>
+<% if(page==='overview'){ %><p><% if(financeAccess.post){ %><a href="/accounting/?mode=in#entry">＋ รายรับ</a>　<a href="<%=can.addExpense?'/expenses/new':'/expenses'%>">＋ รายจ่าย</a><% } %>　<a href="/accounting/due">ค้างรับ <%=due.length%> รายการ</a></p><% } %>
+<% function line(label,value){ %><section><span><%=label%></span><strong class="<%=value<0n?'loss':''%>"><%=value===null?'—':money(value)%></strong></section><% } %>
+<% if(page==='overview'){ %>
+<article style="margin-bottom:16px"><b>รายจ่ายแยกตามแหล่งเงิน</b>
+<p>ยอดที่ใช้จ่ายจริง แยกจากชื่อผู้จ่าย • <a href="/expenses">ดูรายการรายจ่าย</a></p>
+<table style="width:100%;font-size:clamp(11px,2.7vw,15px);font-variant-numeric:tabular-nums;text-align:right">
+<thead><tr><th style="text-align:left">แหล่งเงิน</th><% for(const unit of ['THB','LAK','USD']){ %><th><%=unit%></th><% } %></tr></thead>
+<tbody><% for(const [key,label] of Object.entries({...fundingSources,UNKNOWN:'ยังไม่ระบุ',TOTAL:'รวมจ่าย'})){ %>
+<tr style="border-top:1px solid #304760"><th style="text-align:left;padding:10px 0"><%=label%></th>
+<% for(const unit of ['THB','LAK','USD']){const g=totals[unit]; %><td><%=money(g?(key==='TOTAL'?g.cost:g.spent[key]):0n)%></td><% } %></tr>
+<% } %></tbody></table></article><% } %>
+<div class="tiles">
+<% if(page==='funds'){ %>
+<article><% if(financeAccess.post){ %><a href="/accounting/?mode=fund#entry">＋ บันทึกเงินลงทุนพร้อมสลิป</a><br><% } %>แสดงรายการต้นทางเพื่อสอบทาน แยกจากรายได้ทั้งหมด การมีไฟล์แนบยังไม่ยืนยันผู้ลงทุน</article>
+<% for(const r of sources.filter(r=>['KENG','TUI'].includes(r.key))){ %><article><b><%=r.label%> · <%=r.currency%></b><% if(r.known){line('ยอดพร้อมหลักฐาน',r.incoming)}else{ %>ยังไม่มีรายการพร้อมหลักฐาน<% } %></article><% } %>
+<% for(const f of funds){ %><article><b><%=f.counterparty||'รอตรวจ'%></b><p><%=f.day%> · <%=f.title%></p><%=f.amount%> <%=f.currency%> <% if(f.proof){ %><a href="/accounting/file/<%=f.proof%>">หลักฐาน</a><% }else if(/^\/uploads\/expenses\/[\w.-]+$/.test(f.receipt_image)){ %><a href="<%=f.receipt_image%>">สลิปเดิม</a><% } %></article><% } %>
+<% }else if(page==='trips'){ for(const t of trips){ %>
+<article><b><%=t.trip_no%> · <%=t.day%></b><p><%=t.count%> ออเดอร์ · <%=money(t.weight)%> กก. <%=t.missing?'(ขาดน้ำหนัก '+t.missing+' รายการ)':''%></p>
+<% if(!Object.keys(t.sums).length){ %>ยังไม่มีรายได้หรือค่าใช้จ่าย<% } for(const [unit,g] of Object.entries(t.sums)){ %>
+<b><%=unit%></b><% line('ค่าขนส่ง',g.freight);labels.forEach((l,i)=>line(l,g.parts[i]));line('ต้นทุนรวม',g.cost);line('ต้นทุน / กก.',g.perKg);line('กำไร / ขาดทุน',g.freight-g.cost) %>
+<% } %></article><% } if(!trips.length){ %>ยังไม่มีรอบรถ<% } %>
+<% }else if(page==='due'){ for(const o of due){ %><article><b><%=o.job_no%></b><p><%=o.customer||'ไม่ระบุผู้ส่ง'%></p><% line('ค้างรับ '+o.currency,o.balance) %></article><% } if(!due.length){ %>ไม่มีรายการค้างรับ<% } %>
+<% }else{ for(const [unit,g] of Object.entries(totals)){ %><article><b><%=unit%></b>
+<% line('ค่าขนส่งตามออเดอร์',g.freight);line('รับชำระค่าขนส่งแล้ว',g.received);line('บริการและรายได้อื่น',g.extra);line('รายรับรวม',g.freight+g.extra);line('รายจ่าย',g.cost);line('กำไร / ขาดทุน',g.freight+g.extra-g.cost) %></article>
+<% } if(!Object.keys(totals).length){ %>ยังไม่มีรายการ<% } } %>
+</div></div>

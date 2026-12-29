@@ -84,7 +84,7 @@ export async function getDashboardData({ includeFinancials = true, includeCod = 
     // ── Revenue today ──────────────────────────────────────────
     pool.query(`
       SELECT COALESCE(SUM(price_amount),0) AS rev, COUNT(*) AS cnt
-      FROM orders WHERE DATE(created_at) = CURDATE()
+      FROM orders WHERE status <> 'CANCELLED' AND DATE(created_at) = CURDATE()
     `),
     pool.query(`
       SELECT COALESCE(SUM(p.amount),0) AS cost
@@ -97,7 +97,7 @@ export async function getDashboardData({ includeFinancials = true, includeCod = 
     // ── Revenue month ──────────────────────────────────────────
     pool.query(`
       SELECT COALESCE(SUM(price_amount),0) AS rev, COUNT(*) AS cnt
-      FROM orders WHERE DATE_FORMAT(created_at,'%Y-%m') = DATE_FORMAT(CURDATE(),'%Y-%m')
+      FROM orders WHERE status <> 'CANCELLED' AND DATE_FORMAT(created_at,'%Y-%m') = DATE_FORMAT(CURDATE(),'%Y-%m')
     `),
     pool.query(`
       SELECT COALESCE(SUM(p.amount),0) AS cost
@@ -141,7 +141,7 @@ export async function getDashboardData({ includeFinancials = true, includeCod = 
     pool.query(`
       SELECT status, COUNT(*) AS cnt
       FROM orders
-      WHERE status NOT IN ('CLOSED','RETURN_TO_SENDER','CUSTOMS_REJECTED')
+      WHERE status NOT IN ('CANCELLED','CLOSED','RETURN_TO_SENDER','CUSTOMS_REJECTED')
       GROUP BY status
     `),
 
@@ -233,7 +233,7 @@ export async function getDashboardData({ includeFinancials = true, includeCod = 
              COALESCE(SUM(o.price_amount),0) AS revenue
       FROM orders o
       JOIN customers c ON c.id = o.sender_id
-      WHERE o.created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+      WHERE o.status <> 'CANCELLED' AND o.created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
       GROUP BY c.id, c.name
       ORDER BY revenue DESC
       LIMIT 5
@@ -257,7 +257,7 @@ export async function getDashboardData({ includeFinancials = true, includeCod = 
       FROM orders o
       LEFT JOIN payments p ON p.order_id = o.id
         AND p.type IN ('customs','fee') AND (p.status IS NULL OR p.status='PAID')
-      WHERE o.created_at >= DATE_SUB(CURDATE(), INTERVAL 3 MONTH)
+      WHERE o.status <> 'CANCELLED' AND o.created_at >= DATE_SUB(CURDATE(), INTERVAL 3 MONTH)
       GROUP BY ym ORDER BY ym ASC
     `),
     // Chart: daily orders last 30 days
@@ -265,14 +265,14 @@ export async function getDashboardData({ includeFinancials = true, includeCod = 
       SELECT DATE(created_at) AS d, COUNT(*) AS cnt,
              COALESCE(SUM(price_amount),0) AS rev
       FROM orders
-      WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+      WHERE status <> 'CANCELLED' AND created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
       GROUP BY DATE(created_at) ORDER BY d ASC
     `),
     // Chart: revenue by day
     pool.query(`
       SELECT DATE(created_at) AS d, COALESCE(SUM(price_amount),0) AS rev
       FROM orders
-      WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+      WHERE status <> 'CANCELLED' AND created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
       GROUP BY DATE(created_at) ORDER BY d ASC
     `),
 

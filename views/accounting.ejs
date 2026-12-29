@@ -1,0 +1,114 @@
+<%
+const money = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const types = { INCOME:'รายรับ', EXPENSE:'รายจ่าย', TRANSFER_IN:'รับโอน', TRANSFER_OUT:'โอนออก' };
+function wallets(selected) { for(const w of data.wallets) { %>
+<option value="<%=w.id%>" <%=selected == w.id ? 'selected':''%>><%=w.name%> · <%=w.currency%></option>
+<% } }
+function tripOptions(selected) { for(const t of trips) { %>
+<option value="<%=t.id%>" <%=selected == t.id ? 'selected':''%>><%=t.trip_no%></option>
+<% } } %>
+<style>
+.books{color:#e2e8f0;min-width:0;max-width:1280px;margin:auto}
+.books section,.books details,.books article{background:#101d31;border:1px solid #293953;border-radius:16px;padding:18px;margin:14px 0}
+.books .gridrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(166px,1fr));gap:12px;align-items:end}
+.books label,.books small,.books th{display:block;color:#a5b7d0;font-size:13px}
+.books input:not([type=hidden]),.books select{display:block;width:100%;min-width:0;margin-top:6px;color:white;background:#091427;border:1px solid #354762;border-radius:9px;padding:9px;color-scheme:dark}
+.books button,.books nav a{display:inline-block;border-radius:10px;background:#253958;padding:10px 14px;font-weight:600;margin:5px 4px 5px 0}
+.books button[type=submit],.books .on{background:#5eead4;color:#042f2e}
+.books summary{cursor:pointer;font-weight:bold;color:#99f6e4}
+.books fieldset{margin:16px 0;padding-bottom:14px;border-bottom:1px solid #354762}
+.books table{width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.books td,.books th{display:table-cell;text-align:right;padding:12px;border-bottom:1px solid #293953}
+.books :is(th,td):first-child{text-align:left}
+.books strong{font-size:23px;display:block;overflow-wrap:anywhere}
+.books .plus{color:#5eead4}.books .minus{color:#fda4af}
+</style>
+<div class="books">
+<h1 class="text-3xl font-bold mb-4">ดูเงินเข้าออก</h1>
+<nav><a href="/accounting/overview">← ภาพรวมการเงิน</a><a class="<%=profit?'':'on'%>" href="/accounting">เงินเข้าออก</a>
+<a class="<%=profit?'on':''%>" href="/accounting/trips">กำไรรายเที่ยว</a> <a href="/accounting/history">ประวัติรายการ</a> <a href="/accounting/days">เรทเงิน / ปิดวัน</a> <a href="/accounting/funds">เงินลงทุน</a></nav>
+<% if (controlled.length) { %><section>รายจ่ายและเงินทุนของ <%=controlled.join(', ')%> ถ้าลงหลายรายการ ให้แยกทำในหน้าเงินทุน <a class="plus" href="/accounting/capital?currency=<%=controlled[0]%>">เปิดหน้าเงินทุนและงบประมาณ →</a></section><% } %>
+<% if (!profit) { %>
+<div class="gridrow">
+<% for(const w of data.wallets) { %>
+<article><small><%=w.name%> · ยอดปัจจุบัน</small>
+<strong class="<%=w.current_balance<0?'minus':'plus'%>"><%=money(w.current_balance)%> <%=w.currency%></strong>
+<small>ยกมา <%=money(w.opening_balance)%> · ถึง <%=today%></small>
+<small>เข้า <%=money(w.total_in)%> / ออก <%=money(w.total_out)%></small></article>
+<% } %></div>
+<% if(canWrite) { %>
+<details id="entry" <%= ["in","out","fund"].includes(mode)?"open":""%>><summary>＋ บันทึกรายรับ / รายจ่ายหลายรายการ</summary>
+<a class="plus" href="/expenses/new">จ่ายเงินพร้อมแนบใบเสร็จ หรือยื่นขอเบิก ↗</a>
+<form method="post" enctype="multipart/form-data" action="/accounting/entries">
+<input type="hidden" name="_csrf" value="<%=csrfToken%>">
+<input type="hidden" name="requestId" value="<%=batchId%>">
+<div id="batch-items"><fieldset class="gridrow">
+<label>หมวดรายการ<select name="items[0][category]" data-category>
+<% for(const [type,options] of [['INCOME',mode==="fund"?["CAPITAL_IN"]:income.filter(c=>!["CAPITAL_IN","FREIGHT","COD"].includes(c))],['EXPENSE',expenses]].filter(([t])=>["in","fund"].includes(mode)?t==="INCOME":mode==="out"?t==="EXPENSE":true)) { %>
+<optgroup label="<%=types[type]%>"><% for(const c of options){ %>
+<option value="<%=c%>"><%=categories[c]%></option><% } %></optgroup><% } %>
+</select></label>
+<label>วันที่<input type="date" name="items[0][entry_date]" value="<%=today%>" required></label>
+<label>เงินจากไหน<select name="items[0][wallet_id]" required><% wallets() %></select></label>
+<label>จำนวนเงิน<input type="number" name="items[0][amount]" min="0.01" step="0.01" required></label>
+<% if(!['in','fund'].includes(mode)){ %><label>แหล่งเงินสำหรับรายจ่าย<select name="items[0][funding_source]" <%=mode==='out'?'required':''%>><option value="">เลือกแหล่งเงิน</option><% for(const [key,label] of Object.entries(fundingSources)){ %><option value="<%=key%>"><%=label%></option><% } %></select></label><% } %>
+<label>รายละเอียด<input name="items[0][title]" maxlength="120" required></label>
+<label>ผู้จ่าย / ผู้รับ <% if(mode==="fund"){ %><select name="items[0][counterparty]"><option>พี่ตุ้ย</option><option>พี่เก่ง</option></select><% }else{ %><input name="items[0][counterparty]" maxlength="120"><% } %></label>
+<% if(mode==="out"){ %><label>ต้นทุนรอบรถ<select name="items[0][costKind]"><option value="">ตามรายละเอียด</option><option>ค่าน้ำมัน</option><option>ค่าคนขับ</option><option>ค่าด่าน</option><option>ค่าแรง</option><option>อื่น ๆ</option></select></label><% } %><label>เที่ยวรถ<select name="items[0][trip_id]" data-trip><option value="">ไม่ระบุ</option><% tripOptions() %></select></label>
+<label>รหัสออเดอร์ (ID)<input type="number" min="1" name="items[0][order_id]"></label>
+<label>หมายเหตุ<input name="items[0][description]" maxlength="500"></label>
+</fieldset></div>
+<label>สลิป (รายการเดียว)<input type="file" name="proof" accept="image/jpeg,image/png,application/pdf"></label><button type="button" id="add-entry">＋ เพิ่มแถว</button><button type="button" id="remove-entry">ลบแถวสุดท้าย</button>
+<button type="submit">ยืนยันยอดทั้งหมด</button></form></details>
+<details id="transfer"><summary>⇄ โอนเงิน / แลกสกุลเงิน</summary>
+<form class="gridrow mt-4" method="post" action="/accounting/transfer">
+<input type="hidden" name="_csrf" value="<%=csrfToken%>">
+<input type="hidden" name="requestId" value="<%=transferId%>">
+<label>วันที่<input type="date" name="entryDate" max="<%=today%>" value="<%=today%>" required></label>
+<label>จาก<select name="fromWalletId" required><% wallets() %></select></label>
+<label>ยอดโอนออก<input type="number" name="outAmount" min="0.01" step="0.01" required></label>
+<label>ไปยัง<select name="toWalletId" required><option value="">เลือกปลายทาง</option><% wallets() %></select></label>
+<label>ยอดรับจริง<input type="number" name="inAmount" min="0.01" step="0.01" required></label>
+<label>หมายเหตุ<input name="description" maxlength="500"></label>
+<button type="submit">บันทึกการโอน</button></form></details>
+<script defer src="/js/accounting.js"></script>
+<% } } %>
+<a href="/accounting/history">ประวัติการแก้ไขและยกเลิก</a><section id="ledger"><form class="gridrow" method="get" action="/accounting">
+<% if(profit){ %><input type="hidden" name="report" value="profit"><% } else { %>
+<label>เงินจากไหน<select name="wallet_id"><option value="">ทั้งหมด</option><% wallets(filters.wallet_id) %></select></label>
+<% for(const [key,label,options] of [['entry_type','ประเภท',types],['category','หมวด',categories]]) { %>
+<label><%=label%><select name="<%=key%>"><option value="">ทั้งหมด</option>
+<% for(const [id,name] of Object.entries(options)) { %><option value="<%=id%>" <%=filters[key]===id?'selected':''%>><%=name%></option><% } %></select></label>
+<% } } %>
+<label>เที่ยวรถ<select name="trip_id"><option value="">ทั้งหมด</option><% tripOptions(filters.trip_id) %></select></label>
+<label>ตั้งแต่วันที่<input type="date" name="start_date" value="<%=filters.start_date%>"></label>
+<label>ถึงวันที่<input type="date" name="end_date" value="<%=filters.end_date%>"></label>
+<button type="submit">แสดงผล</button></form></section>
+<% if(profit){ const s=data.summary; %>
+<section><small>กำไรโดยประมาณตามวันที่เที่ยวรถ · <%=s.tripCount%> เที่ยว · <%=s.orderCount%> งาน</small>
+<strong class="<%=s.netProfitThb<0?'minus':'plus'%>"><%=money(s.netProfitThb)%> THB (<%=money(s.marginPct)%>%)</strong>
+รายรับ <%=money(s.totalRevenueThb)%> · ต้นทุน <%=money(s.tripCostThb)%>
+<small>ต้นทุนนับเฉพาะรายจ่ายรอบรถ · รายรับรวมราคางานและค่าบริการหรือรายรับอื่นที่ผูกเที่ยว ไม่รวมเงินทุน ยอด COD และค่าขนส่งที่ลงซ้ำในสมุดบัญชี</small>
+<small>ราคางานใช้อัตราวันที่เดินรถ รายรับเพิ่มและต้นทุนใช้อัตราวันที่บันทึกรายการ<% if(data.estimated){ %> · บางรายการไม่มีอัตราย้อนหลัง ใช้ค่าประมาณ 580 LAK/THB หรือ 36 THB/USD<% } %></small></section>
+<section style="overflow:auto"><table><thead><tr><th>เที่ยวรถ</th><th>งาน</th><th>ราคางาน</th><th>รายรับเพิ่ม</th><th>ต้นทุน</th><th>กำไร (THB)</th><th>อัตรากำไร</th></tr></thead>
+<tbody><% for(const r of data.rows){ %><tr><td><a href="/accounting?trip_id=<%=r.id%>"><%=r.trip_no%> ↗</a></td>
+<td><%=r.orderCount%></td><td><%=money(r.orderRevenueThb)%></td><td><%=money(r.extraIncomeThb)%></td><td><%=money(r.tripCostThb)%></td><td class="<%=r.netProfitThb<0?'minus':'plus'%>"><%=money(r.netProfitThb)%></td><td><%=money(r.marginPct)%>%</td></tr><% } %></tbody></table>
+<% if(!data.rows.length){ %>ไม่พบเที่ยวรถ<% } %></section>
+<% } else { %>
+<section><small>ยอดรวมทุกรายการตามตัวกรอง รวมรายการล่วงหน้า ไม่รวมเงินโอน เงินลงทุนเข้า และเงินกู้</small>
+<div class="gridrow">
+<% for(const cur of ['thb','lak','usd']) { %>
+<div><b><%=cur.toUpperCase()%></b> · รับ <span class="plus"><%=money(data.summary['income_'+cur])%></span> · จ่าย <span class="minus"><%=money(data.summary['expense_'+cur])%></span></div>
+<% } %></div></section>
+<section style="overflow:auto"><small>ดูได้สูงสุด 1,000 รายการ · ยอดเหลือแยกตามกระเป๋า</small>
+<table><thead><tr><th>วันที่ / รายการ</th><th>เรื่องอะไร</th><th>เที่ยว / งาน</th><th>กระเป๋า</th><th>จำนวน</th><th>คงเหลือ</th><th>คนลงยอด</th><th>จัดการ</th></tr></thead>
+<tbody><% for(const r of data.entries) { %>
+<tr><td><%=new Date(r.entry_date).toLocaleDateString('sv-SE')%> · <%=r.title%><small><%=fundingSources[r.funding_source]||""%> <%=r.counterparty%> <%=r.description%></small></td>
+<td><%=types[r.entry_type]%><small><%=categories[r.category]%></small></td>
+<td><%=r.trip_no||'–'%> / <%=r.job_no||'–'%></td><td><%=r.wallet_name%></td>
+<td class="<%=r.is_inflow?'plus':'minus'%>"><%=r.is_inflow?'+':'−'%><%=money(r.amount)%> <%=r.currency%></td>
+<td><%=money(r.running_balance)%></td><td><%=r.created_by_name%></td>
+<td><a class="plus" href="/accounting/history?entry=<%=r.id%>">ประวัติ #<%=r.id%></a>
+<% if(canManage){ %> · <a href="/accounting/entries/<%=r.id%>">แก้ไข / ยกเลิก</a><% } %></td></tr><% } %></tbody></table>
+<% if(!data.entries.length){ %>ยังไม่มีรายการตามเงื่อนไขนี้<% } %></section>
+<% } %></div>

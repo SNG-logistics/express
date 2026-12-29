@@ -1,0 +1,92 @@
+﻿<% const {items,control,plan}=pilot;
+const pick=items.filter(o=>!pilot.filter || String(o.order_id)===pilot.filter);
+const url=root+'/pilot/';
+const mode=control.enabled?'ON':'OFF';
+%>
+<section class="rp">
+<style>
+.fin2 .rp{border:1px solid #28788a60;border-radius:16px;padding:16px;margin:16px 0;background:#16889009}
+.fin2 .rp summary{cursor:pointer;padding:10px 0;font-weight:600}
+.fin2 .rp .head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.fin2 .rp .tag{font-size:.85em;font-weight:bold;color:#0e9488}
+.fin2 .rp article{overflow-wrap:anywhere}
+.fin2 .rp .due{font-size:1.5em;line-height:1.5;font-weight:700}
+.fin2 .rp code{overflow-wrap:anywhere;white-space:normal}
+.fin2 .rp .row{border-bottom:1px solid #8799aa44;padding:10px 0}
+</style>
+<div class="head"><strong>Revenue Auto Pilot · <%=mode%></strong>
+<small><%=tr('ตรวจล่าสุด','ກວດລ່າສຸດ')%> <%=control.last_check||'—'%></small>
+<a href="<%=root%>/trips?preview=1#preview"><%=tr('ตรวจสอบและสร้างย้อนหลัง','ກວດ ແລະ ສ້າງຍ້ອນຫຼັງ')%> →</a></div>
+<%if(!control.enabled){%><p class="warn">หยุดตรวจอัตโนมัติ · ข้อมูลรอรับอาจยังไม่อัปเดต</p><%}%>
+<%if(plan){%>
+<article id="preview">
+<h2>พรีวิวก่อนยืนยัน · <%=plan.changes.length%> การเปลี่ยนแปลง</h2>
+<p>ปรับเฉพาะยอดรอรับ ไม่มีการบันทึกเงินเข้ากระเป๋า</p>
+<%for(const c of plan.changes){%><div class="row">
+<b><%=c.order.job_no||'#'+c.order.order_id%></b> · <%=c.order.day%>
+<%if(c.before){%> กลับรายการรอบ #<%=c.before.trip_id%> −<%=c.before.amount%> <%=c.before.currency%><%}%>
+<%if(c.after){%> → <%=c.order.trip_no%> · <%=c.order.weight%> kg · +<%=c.after.amount%> <%=c.after.currency%><%}%>
+</div><%}%>
+<%for(const x of plan.issues){%><p class="warn"><%=x.order_id?'#'+x.order_id+' · ':''%><%=x.reason%></p><%}%>
+<%if(writer && plan.changes.length){%>
+<form method="post" action="<%=url%>apply">
+<input type="hidden" name="_csrf" value="<%=csrfToken%>"><input type="hidden" name="requestId" value="<%=control.requestId%>">
+<input type="hidden" name="token" value="<%=plan.token%>"><button>ยืนยันปรับยอดรอรับตามพรีวิว</button></form><%}%>
+</article><%}%>
+<%if(pilot.exceptions.length){%><p class="warn">มีเงินรับที่ต้องตรวจการจัดสรรหรือคืน <%=pilot.exceptions.map(p=>'Payment #'+p.payment_id).join(', ')%></p><%}%>
+<%if(pilot.pending.length){%><p class="warn">มี Payment ที่ต้องตรวจสอบก่อนลงสมุด <%=pilot.pending.map(p=>'#'+p.id).join(', ')%> · <a href="<%=root%>/entry">ตรวจการรับเงิน</a></p><%}%>
+<%for(const l of pilot.unmatched){ if(q.trip_id && q.trip_id!==String(l.trip_id))continue; %>
+<article class="row"><strong>รับแล้ว · รอจับคู่ L#<%=l.id%> · <%=l.amount%> <%=l.currency%></strong>
+<p><%=l.day%> · <%=l.title%> · <%=l.incident%> · นับในยอดรับของรอบแล้ว ยอดรายออเดอร์ยังไม่หักออกจนกว่าจะจับคู่</p>
+<%if(page==='entry' && writer){for(const o of pick.filter(o=>o.trip_id==l.trip_id && o.currency===l.currency && (!l.order_id || l.order_id==o.order_id) && o.due>=BigInt(l.amount.replace('.','')))){%>
+<details><summary>จับคู่กับ <%=o.job_no%> · ค้างก่อนจับคู่ <%=money(o.due)%> <%=o.currency%></summary>
+<form method="post" action="<%=url%>receive">
+<%for(const [name,value] of Object.entries({_csrf:csrfToken,ledger_id:l.id,amount:l.amount,wallet_id:l.wallet_id,order_id:o.order_id,trip_id:o.trip_id,revision:o.revision,paid:String(o.paid),requestId:l.requestId})){%><input type="hidden" name="<%=name%>" value="<%=value%>"><%}%>
+<label>ช่องทางจริง<select required name="method"><option value="">เลือก</option><option value="cash">เงินสด</option><option value="transfer">เงินโอน</option></select></label>
+<label><input type="checkbox" name="confirmed" value="yes" required> ตรวจหลักฐานและยืนยันออเดอร์แล้ว</label>
+<button>จับคู่รายการเดิม ไม่รับเงินซ้ำ</button></form></details>
+<%}}else{%><a href="<%=root%>/entry">ตรวจรายการเดิม →</a><%}%></article><%}%>
+<%if(page==='overview'){%>
+<h2><%=tr('ค่าขนส่งตามออเดอร์','ຄ່າຂົນສົ່ງຕາມອໍເດີ')%></h2>
+<div class="cards"><%for(const unit of ['THB','LAK']){
+const list=items.filter(o=>o.currency===unit),sum=k=>list.reduce((s,o)=>s+o[k],0n);
+const waiting=pilot.unmatched.filter(l=>l.currency===unit).reduce((s,l)=>s+BigInt(l.amount.replace('.','')),0n);
+%><article><b><%=unit%></b> · <%=list.length%> <%=tr('ออเดอร์','ອໍເດີ')%>
+<div class="pair"><%=tr('รายได้ค่าขนส่ง','ລາຍຮັບຂົນສົ່ງ')%><b><%=money(sum('paid')+sum('due'))%></b></div>
+<div class="pair"><%=tr('รับจริง','ຮັບແລ້ວ')%><b><%=money(sum('paid')+waiting)%></b></div>
+<small>เงินสด <%=money(sum('cash'))%> · เงินโอน <%=money(sum('transfer'))%></small>
+<div class="pair strong">ค้างรับ <b><%=money(sum('due')-waiting)%></b></div></article><%}%></div>
+<p>ยอดรอรับไม่เพิ่มเงินสด · กำไรในสมุดเงินสดด้านล่างนับเมื่อรับเงินจริง</p>
+<%}%>
+<%if(page==='entry' || page==='history' || page==='trips'){%>
+<details <%=page==='entry'?'open':''%>><summary>ค่าขนส่งรายออเดอร์ · <%=pick.length%> รายการ</summary>
+<%if(pilot.filter){%><a href="<%=root%>/entry">ดูทั้งหมด</a><%}%>
+<%for(const o of pick){if(q.trip_id && String(o.trip_id)!==q.trip_id)continue;
+const p=o.pending;
+%><div class="row">
+<div class="head"><a href="/orders/<%=o.order_id%>"><%=o.job_no%></a>
+<a href="/trips/<%=o.trip_id%>"><%=o.trip_no%> · <%=o.day%></a></div>
+<%=o.declared_weight%> kg · ค่าขนส่ง <%=money(o.paid+o.due)%> · รับจริง <%=money(o.paid)%> · COD <%=o.cod_amount%> THB
+<div class="head"><b class="due">ค้างรับ <%=money(o.due)%> <%=o.currency%></b>
+<%if(o.due>0n && writer && page!=='entry'){%><a href="<%=root%>/entry?order_id=<%=o.order_id%>">รับเงิน</a><%}%></div>
+<%if(o.due>0n && writer && page==='entry' && !pilot.unmatched.some(l=>l.trip_id==o.trip_id && l.currency===o.currency)){%>
+<details <%=pilot.filter?'open':''%>><summary>บันทึกรับค่าขนส่ง · รับบางส่วนได้</summary>
+<form class="cards" action="<%=url%>receive" method="post">
+<%for(const [name,value] of Object.entries({_csrf:csrfToken,order_id:o.order_id,trip_id:o.trip_id,revision:o.revision,paid:String(o.paid),payment_id:p?.id||'',requestId:o.requestId})){%>
+<input type="hidden" name="<%=name%>" value="<%=value%>"><%}%>
+<%if(p){%><p>ตรวจ Payment #<%=p.id%> · <%=p.day||'ไม่ระบุวันที่'%> · <%=p.method%> · <%=p.amount%> <%=p.currency%> · <%=p.ref_no%></p><%}else{%>
+<label>วันที่รับเงินจริง<input name="day" type="date" required value="<%=today%>" max="<%=today%>"></label>
+<label>เวลาไทย<input name="time" type="time" required></label>
+<label>ยอดรับครั้งนี้ (<%=o.currency%>)<input name="amount" type="number" step=".01" min=".01" max="<%=money(o.due).replaceAll(',','')%>" required></label>
+<label>ช่องทาง<select name="method" required><option value="">เลือก</option><option value="cash">เงินสด</option><option value="transfer">เงินโอน</option></select></label>
+<%}%>
+<%if(!p?.ref_no){%><label>เลขใบรับเงินหรือเลขอ้างอิงธนาคาร<input name="reference" required maxlength="120"></label><%}%>
+<label>กระเป๋าที่รับเงินจริง<select name="wallet_id" required><option value="">เลือก</option><%for(const w of wallets.filter(w=>w.is_active && w.currency===o.currency)){%><option value="<%=w.id%>"><%=w.name%></option><%}%></select></label>
+<label><input type="checkbox" name="confirmed" value="yes" required> ตรวจหลักฐานแล้ว ได้รับเงินจริง ไม่รวม COD</label>
+<button type="submit">ยืนยันลงสมุดเงินสด</button></form></details><%}%></div><%}%>
+</details><%}%>
+<%if(page==='history'){%>
+<details><summary>ประวัติ Auto Pilot และ Incident · 100 รายการล่าสุด</summary>
+<%for(const l of pilot.logs){%><div class="row"><%=l.recorded_at.toLocaleString('th-TH')%> · <b><%=l.event%></b> · <%=l.actor||l.actor_id||'ระบบ'%> · <%=l.order_id?'Order #'+l.order_id:''%>
+<br><code><%=l.details%> · <%=l.run_id%></code></div><%}%></details>
+<%}%></section>

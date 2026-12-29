@@ -1,3 +1,4 @@
+import { validateScan } from '../services/tripLoading.js';
 /**
  * src/controllers/scannerController.js — v2
  *
@@ -287,10 +288,12 @@ export async function confirmHandoff(req, res) {
       userId,
       note: `[HANDOFF] trip_id:${tripId}`,
       source: 'SCANNER_HANDOFF',
+      validate: (locked,conn) => validateScan(conn,locked,tripId,true),
     });
 
     res.json({ success: true, message: `ยืนยัน ${order.job_no} ขึ้นรถสำเร็จ`, jobNo: order.job_no });
   } catch (error) {
+    if (error instanceof WorkflowError) return res.status(error.statusCode || 409).json({success:false,message:error.message});
     console.error('[Scanner] confirmHandoff error:', error);
     res.status(500).json({ success: false, message: 'เกิดข้อผิดพลาด' });
   }
@@ -667,36 +670,13 @@ export async function processAutoScan(req, res) {
       userId,
       note,
       source: 'SCANNER_AUTO',
+      validate: target_status === 'ON_TRUCK' ? (locked,conn) => validateScan(conn,locked,trip_id) : null,
       updates: target_status === 'ON_TRUCK' ? { trip_id: Number(trip_id) } : {},
       afterTransition: target_status === 'AT_DEST_WH'
         // Same routing the trip-unload screen does — without this, a parcel
         // taken off the truck through the auto-scan screen never got a
         // destination branch at all.
         ? async (conn) => { await routeUnloadedOrder(order.id, req.session.user, conn); }
-        : target_status === 'ON_TRUCK'
-        ? async (conn) => {
-          const [[trip]] = await conn.query('SELECT * FROM trips WHERE id=? FOR UPDATE', [trip_id]);
-          if (!trip || !['PLANNED','LOADING'].includes(trip.status)) {
-            throw new WorkflowError('Trip is not available for loading', 409);
-          }
-          if (trip.direction !== order.direction) {
-            throw new WorkflowError('Order direction does not match trip direction', 409);
-          }
-          const [[weight]] = await conn.query(
-            `SELECT COALESCE(SUM(COALESCE(o.actual_weight,o.declared_weight,o.weight_kg,0)),0) total
-             FROM trip_orders t JOIN orders o ON o.id=t.order_id WHERE t.trip_id=?`,
-            [trip_id]
-          );
-          const orderWeight = Number(order.actual_weight || order.declared_weight || order.weight_kg || 0);
-          if (trip.max_weight && Number(weight.total) + orderWeight > Number(trip.max_weight)) {
-            throw new WorkflowError('Trip capacity would be exceeded', 409);
-          }
-          await conn.query(
-            `INSERT INTO trip_orders (trip_id, order_id) VALUES (?, ?)
-             ON DUPLICATE KEY UPDATE trip_id=VALUES(trip_id)`,
-            [trip_id, order.id]
-          );
-        }
         : null,
     });
 

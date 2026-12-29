@@ -3,9 +3,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "preflight053": "node scripts/preflight053.mjs",
     "dev": "nodemon src/app.js",
     "deploy": "node scripts/deploy.js",
-    "start": "node scripts/kill_port.js && node src/app.js",
+    "start": "node src/app.js",
     "seed-admin": "node scripts/seed_admin.js",
     "diagnose": "node scripts/diagnose_system.js",
     "migrate": "node scripts/migrate_image_upload.js",
@@ -19,9 +20,13 @@
     "check-db": "node scripts/check_migration.mjs",
     "migrate-crm": "node scripts/run_crm_migration.mjs",
     "check-crm": "node scripts/run_crm_migration.mjs --check",
-    "backfill-customers": "node scripts/backfill_create_missing_customers.mjs"
+    "backfill-customers": "node scripts/backfill_create_missing_customers.mjs",
+    "check:release": "node --experimental-vm-modules scripts/check-release.mjs",
+    "verify:finance": "node scripts/finance-release.mjs verify",
+    "build:finance": "node scripts/finance-release.mjs build"
   },
   "dependencies": {
+    "@fontsource/sarabun": "^5.3.1",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
@@ -30,6 +35,7 @@
     "date-fns": "^4.1.0",
     "dotenv": "^16.4.5",
     "ejs": "^3.1.10",
+    "exceljs": "^4.4.0",
     "express": "^4.19.2",
     "express-ejs-layouts": "^2.5.1",
     "express-mysql-session": "^3.0.3",
@@ -38,6 +44,7 @@
     "multer": "^2.0.2",
     "mysql2": "^3.10.0",
     "open-location-code": "^1.0.3",
+    "pdfkit": "^0.21.0",
     "pino": "^9.0.0",
     "socket.io": "^4.8.3"
   },

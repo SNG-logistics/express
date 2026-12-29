@@ -72,6 +72,12 @@ const SQL_FILES = [
   'migrate_044_testimonials.sql',
   'migrate_045_online_products_pricing.sql',
   'migrate_046_customer_birthdate.sql',
+  'migrate_047_accounting_ledger.sql',
+  'migrate_048_accounting_requests.sql',
+  'migrate_049_accounting_history.sql',
+  'migrate_050_accounting_days.sql',
+  'migrate_051_capital.sql',
+  'migrate_052_financial_period_reset.sql',
   // Keep LAST: canonical role enum re-asserted after any migration (incl. CRM)
   // that redeclares users.role, so owner/accounting are never dropped.
   'migrate_021_role_enum_canonical.sql',

@@ -1,0 +1,36 @@
+<%
+const say=(th,lo)=>lang==='lo'?lo:th;
+const fmt=value=>Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const credits=legacy.rows.filter(r=>r.type==='รายรับ').length;
+const deltaOk=Object.values(legacy.summary).every(s=>s.delta==='0.00');
+%>
+<style>
+.sng-summary{background:#102b49;color:#f6fbff;border-radius:22px;padding:clamp(18px,3vw,42px);line-height:1.55;font-family:inherit;font-variant-numeric:tabular-nums}
+.sng-summary .stamp{color:#85e6d4;font-weight:700;letter-spacing:.09em}
+.sng-summary h2{font-size:clamp(22px,3vw,36px);line-height:1.4;margin:12px 0;color:white}
+.sng-summary .numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,238px),1fr));gap:16px;margin:26px 0}
+.sng-summary .unit{background:white;color:#173652;padding:20px;border-radius:14px}
+.sng-summary .total{font-size:clamp(26px,2.7vw,39px);font-weight:800;margin-bottom:12px}
+.sng-summary .line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;border-top:1px solid #e3edf3;padding:9px 0}
+.sng-summary .check{color:#02745f}.sng-summary .pending{color:#ffda95;margin-top:14px}
+@media print{.sng-summary{print-color-adjust:exact;break-inside:avoid}.sng-summary .numbers{grid-template-columns:repeat(3,1fr)}}
+</style>
+<section class="sng-summary">
+<div class="stamp">SNG EXPRESS &nbsp; / &nbsp; ACCOUNTING V2 &nbsp; • &nbsp; 24.12.2026</div>
+<h2><%=say('ผลกระทบยอดสมุดบัญชีเดิม','ຜົນກວດຍອດບັນຊີເກົ່າ')%></h2>
+<%=legacy.rows.length%> <%=say('รายการ','ລາຍການ')%> &nbsp; · &nbsp;
+<%=say('เงินรับ','ເງິນຮັບ')%> <%=credits%> &nbsp; · &nbsp; <%=say('เงินจ่าย','ເງິນຈ່າຍ')%> <%=legacy.rows.length-credits%>
+<div class="numbers">
+<% for(const [unit,s] of Object.entries(legacy.summary)){ %>
+<div class="unit"><b><%=unit%></b> · <%=say('ยอดสุทธิ','ຍອດສຸດທິ')%>
+<div class="total"><%=fmt(s.net)%></div>
+<div class="line"><%=say('รับ','ຮັບ')%><strong><%=fmt(s.income)%></strong></div>
+<div class="line"><%=say('จ่าย','ຈ່າຍ')%><strong><%=fmt(s.expense)%></strong></div>
+<div class="line"><%=say("จ่ายโดยพี่เก่ง","ອ້າຍເກັ່ງຈ່າຍ")%><strong><%=fmt(s.keng)%></strong></div>
+<div class="line"><%=say("จ่ายโดยพี่ตุ้ย","ອ້າຍຕຸ້ຍຈ່າຍ")%><strong><%=fmt(s.tui)%></strong></div>
+<div class="line check"><%=say('ผลต่าง','ສ່ວນຕ່າງ')%><strong><%=fmt(s.delta)%></strong></div>
+</div><% } %></div>
+<strong><%=deltaOk?say('ยอดตรงกับรายงานอ้างอิงทั้ง 3 สกุล','ຍອດກົງກັບລາຍງານທັງ 3 ສະກຸນ'):say('มียอดต่าง','ມີຍອດຕ່າງ')%></strong>
+<div><%=say('ยอดสุทธิจากรายการในไฟล์ ณ วันที่ 24 ธ.ค. 2026 ยังไม่รวมรายการใหม่และยังไม่ได้ยืนยันกับธนาคาร','ຍອດສຸດທິຈາກໄຟລ໌ 24/12/2026 ຍັງບໍ່ລວມລາຍການໃໝ່ ແລະຍັງບໍ່ໄດ້ຢືນຢັນກັບທະນາຄານ')%></div>
+<div class="pending"><%=say('ยอดพี่ตุ้ยอิงชื่อท้ายรายการ ไม่รวมเงินสำรอง #178 จำนวน 100,000 บาท · เงินสำรอง 17,000 และ 50,000 บาท รอยืนยันหลักฐาน ยังไม่หักล้างรายการ','ຍອດອ້າຍຕຸ້ຍບໍ່ລວມ #178 ຈຳນວນ 100,000 ບາດ · ເງິນສຳຮອງ 17,000 ແລະ 50,000 ບາດ ລໍຢືນຢັນຫຼັກຖານ')%></div>
+</section>

@@ -54,7 +54,7 @@ export async function list(req, res) {
       WHERE 1=1
     `;
     let sql = `
-      SELECT o.id, o.job_no, o.direction, o.status, o.price_amount, o.cod_amount, o.created_at,
+      SELECT o.id, o.job_no, o.direction, o.status, o.price_amount, o.price_currency, o.trip_id, o.cod_amount, o.created_at,
              s.name as sender_name, r.name as receiver_name
       FROM orders o
       LEFT JOIN customers s ON o.sender_id = s.id
@@ -97,6 +97,13 @@ export async function list(req, res) {
 
     };
 
+    if(res.locals.revenueEnabled && orders.length && ['admin','owner','finance','manager','accounting'].includes(role)){
+      const [balances]=await pool.query(`SELECT a.order_id,a.currency,a.trip_id,a.amount-COALESCE(SUM(r.amount),0) due
+        FROM revenue_items a LEFT JOIN revenue_receipts r ON a.order_id=r.order_id AND BINARY a.currency=BINARY r.currency
+        WHERE a.order_id IN (?) AND a.trip_id IS NOT NULL GROUP BY a.order_id,a.currency,a.trip_id,a.amount`,[orders.map(o=>o.id)]);
+      const index=new Map(balances.map(b=>[b.order_id,b]));
+      for(const o of orders)o.revenue=index.get(o.id);
+    }
     res.render('orders/list', {
       orders,
       user:  req.session.user,
@@ -111,6 +118,13 @@ export async function list(req, res) {
   }
 }
 
+
+export async function activeRates(req, res, next) {
+  try {
+    const [rates] = await pool.query('SELECT id,name,price,price_per_kg,max_weight,max_dimension FROM shipping_rates WHERE active=1 ORDER BY price ASC');
+    res.set('Cache-Control', 'no-store').json(rates);
+  } catch (error) { next(error); }
+}
 
 export async function showCreate(req, res) {
   const [customers] = await pool.query("SELECT id, name, type, phone, country, is_credit FROM customers WHERE active = 1 ORDER BY name ASC");
@@ -282,7 +296,7 @@ export async function create(req, res) {
         `SELECT id, job_no, created_at FROM orders
          WHERE sender_id=? AND receiver_id=? AND direction=?
            AND created_at >= DATE_SUB(NOW(), INTERVAL 2 HOUR)
-           AND status NOT IN ('RETURN_TO_SENDER','CLOSED','CUSTOMS_REJECTED')
+           AND status NOT IN ('CANCELLED','RETURN_TO_SENDER','CLOSED','CUSTOMS_REJECTED')
          ORDER BY created_at DESC LIMIT 1`,
         [payload.sender_id, payload.receiver_id, payload.direction]
       );
@@ -1072,6 +1086,11 @@ export async function deleteOrder(req, res) {
 
   try {
     await withTransaction(async (conn) => {
+      if (process.env.REVENUE_PILOT==='1') {
+        await conn.query('SELECT id FROM orders WHERE id=? FOR UPDATE',[id]);
+        const [[has]]=await conn.query('SELECT 1 FROM payments WHERE order_id=? UNION ALL SELECT 1 FROM ledger_entries WHERE order_id=? UNION ALL SELECT 1 FROM revenue_items WHERE order_id=? LIMIT 1',[id,id,id]);
+        if(has)throw new WorkflowError('มีประวัติทางการเงิน กรุณาใช้การยกเลิกแทน',409);
+      }
       // Tables below have no ON DELETE CASCADE from orders (verified against
       // information_schema.REFERENTIAL_CONSTRAINTS — most are NO ACTION, and
       // delivery_events has no FK at all despite what the migration file says),
@@ -1282,8 +1301,8 @@ export async function showEdit(req, res) {
     return res.redirect('/orders');
   }
 
-  if (order.status === 'CLOSED') {
-    req.session.flash = { type: 'error', message: 'Cannot edit closed order' };
+  if (['CLOSED','CANCELLED'].includes(order.status)) {
+    req.session.flash = { type: 'error', message: 'ออเดอร์นี้ปิดงานหรือยกเลิกแล้ว' };
     return res.redirect(`/orders/${id}`);
   }
 

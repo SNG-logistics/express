@@ -1,0 +1,35 @@
+<% const fmt = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2}); %>
+<style>
+.fin-home{max-width:1180px;margin:auto;color:#edf2fa;font-variant-numeric:tabular-nums}
+.fin-home nav,.fin-home header,.fin-home a.wallet{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.fin-home nav{justify-content:flex-start;margin:18px 0}
+.fin-home nav a{background:#213047;padding:11px 16px;border-radius:12px}
+.fin-home nav a:first-child{background:#ffc72c;color:#141822;font-weight:700}
+.fin-home .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:16px;margin:18px 0}
+.fin-home article{padding:20px;background:#101b2b;border:1px solid #293951;border-radius:18px;overflow-wrap:anywhere}
+.fin-home strong{display:block;font-size:1.7rem;margin:6px 0 18px}
+.fin-home a.wallet{border-top:1px solid #293951;padding:13px 0}
+.fin-home a:hover{text-decoration:underline}
+.fin-home small{color:#a9bcd5;display:block;margin:12px 0}
+</style>
+<div class="fin-home">
+<header><h1 class="text-3xl font-bold">เงินเข้า เงินออก</h1><span>ยอดถึง <%=today%></span></header>
+<%- include("components/daily-money",{fmt}) %>
+<nav><% if(canWrite){ %><a href="/accounting#entry">ลงหลายรายการ</a><a href="/expenses/new">จ่ายพร้อมแนบรูป</a><a href="/accounting#transfer">⇄ โอนเงิน</a><% } %>
+<a href="/accounting/trip-funds">เงินวิ่งรถ</a><a href="/accounting/days">เช็กยอดสิ้นวัน</a><a href="/expenses/pl">กำไรขาดทุน</a></nav>
+<small>เงินที่เบิกไปถือยังรวมในยอดทั้งหมด จะนับเป็นรายจ่ายเมื่อใช้จริง</small>
+<div class="panels">
+<% for(const c of ['THB','LAK','USD']){
+const group=wallets.filter(w=>w.currency===c), flow=flows.find(f=>f.currency===c), cycle=cycles.find(r=>r.currency===c);
+const url='/accounting/capital?currency='+c; %>
+<article>
+<header><b>คงเหลือ · <%=c%></b><a href="<%=url%>">ดูงบ ↗</a></header>
+<strong><%=group.length?fmt(group.reduce((sum,w)=>sum+Number(w.current_balance),0)):'ไม่มีบัญชี'%></strong>
+<header style="color:#58dfb3">รับวันนี้ <b><%=fmt(flow?.received||0)%></b></header>
+<header style="color:#ff949e">จ่ายวันนี้ <b><%=fmt(flow?.spent||0)%></b></header>
+<small>เงินอยู่ที่ไหน · กดดูรายการได้</small>
+<% for(const w of group){ %><a class="wallet" href="/accounting?wallet_id=<%=w.id%>#ledger"><span><%=w.name%> ↗</span><b><%=fmt(w.current_balance)%></b></a><% } %>
+<% if(cycle){ %><a class="wallet" style="color:#ffcf57" href="<%=url%>#requests">รอคนยืนยัน <%=cycle.waiting%> · รอจ่าย <%=cycle.payable%> ↗</a><% } %>
+<% if(canWrite && cycle?.state==='CLOSED'){ %><a href="<%=url%>#spend">ส่งคำขอล่วงหน้า <%=c%></a><% } %>
+</article><% } %>
+</div></div>

@@ -327,7 +327,7 @@
           <div class="filter-item" style="text-align: right; justify-content: flex-end;">
             <span class="filter-key">อัตราแลกเปลี่ยน:</span>
             <span class="filter-val" style="font-size: 7.5pt; font-family: monospace;">
-              1 THB = <%= rates.thb_lak.toLocaleString() %> LAK
+              ใช้อัตราตามวันที่ของแต่ละรายการ (หากไม่มีใช้ 580 LAK/THB และ 36 THB/USD)
             </span>
           </div>
         </div>
@@ -394,7 +394,7 @@
                       <%= item.netProfitThb >= 0 ? '+' : '' %>฿<%= Number(item.netProfitThb).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) %>
                     </td>
                     <td class="td-margin text-right <%= item.netProfitThb >= 0 ? 'text-emerald-600' : 'text-rose-600' %>" style="color: <%= item.netProfitThb >= 0 ? '#059669' : '#dc2626' %>">
-                      <%= Number(item.marginPct).toFixed(1) %>%
+                      <%- include("margin", {revenue:item.revenueThb, profit:item.netProfitThb, digits:1}) %>
                     </td>
                   </tr>
                 <% }) %>
@@ -412,14 +412,14 @@
           · เงินลงทุนตั้งต้น/ก่อสร้าง (Capital CAPEX): ฿<%= (summary.capitalCostThb || 0).toLocaleString('th-TH', {minimumFractionDigits:2}) %><br>
           · ค่าใช้จ่ายบริหารและออฟฟิศ (Admin Cost): ฿<%= (summary.adminCostThb || 0).toLocaleString('th-TH', {minimumFractionDigits:2}) %><br>
           <span style="font-size: 7.5pt; color: #64748b; display: block; margin-top: 5px;">
-            * อัตราแลกเปลี่ยนแปลงค่า THB -> LAK อ้างอิง: 1 THB = <%= rates.thb_lak.toLocaleString() %> LAK
+              ใช้อัตราตามวันที่ของแต่ละรายการ (หากไม่มีใช้ 580 LAK/THB และ 36 THB/USD)
           </span>
         </div>
         <div class="totals-list">
           <div style="font-size: 8pt; font-weight: bold; color: #475569; text-transform: uppercase; margin-bottom: 2px;">สรุปยอดรวมสุทธิ (Grand Financial Summary)</div>
           <div class="total-item net-thb">ยอดรวมกำไรสุทธิ THB: <span>฿<%= summary.netProfitThb.toLocaleString('th-TH', {minimumFractionDigits:2}) %></span></div>
           <div class="total-item net-lak">ยอดรวมกำไรสุทธิ LAK: <span>₭<%= summary.netProfitLak.toLocaleString('th-TH') %></span></div>
-          <div class="total-item" style="font-size: 9pt; color: #475569;">อัตรากำไรเฉลี่ย (Average Margin): <span style="font-size: 10pt; font-weight: 800;"><%= summary.marginPct.toFixed(2) %>%</span></div>
+          <div class="total-item" style="font-size: 9pt; color: #475569;">อัตรากำไรสุทธิ <span style="font-size: 10pt; font-weight: 800;">THB <%- include("margin", {revenue:summary.revenueThb, profit:summary.netProfitThb, digits:2}) %> · LAK <%- include("margin", {revenue:summary.revenueLak, profit:summary.netProfitLak, digits:2}) %></span></div>
         </div>
       </div>
 

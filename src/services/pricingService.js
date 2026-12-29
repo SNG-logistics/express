@@ -46,7 +46,7 @@ export async function findBestShippingRate({
   const chargeableKg = Math.max(weight, volumetricWeight);
 
   const [rates] = await pool.query(
-    'SELECT * FROM shipping_rates WHERE active=1 AND max_weight >= ? '
+    'SELECT * FROM shipping_rates WHERE active=1 AND (max_weight=0 OR max_weight >= ?) '
       + 'AND (max_dimension=0 OR max_dimension >= ?)',
     [chargeableKg, dimSum]
   );
@@ -83,6 +83,9 @@ export async function resolveShippingRate(connection, {
 
   const weight = finiteNonNegative(chargeableKg, 'Chargeable weight');
   const dimensions = finiteNonNegative(dimensionSum, 'Parcel dimension sum');
+  if (Number(rate.price_per_kg) > 0 && !Number(rate.price) && !weight) {
+    throw new WorkflowError('กรุณาระบุน้ำหนักหรือขนาดพัสดุสำหรับเรทต่อกิโลกรัม', 400, 'RATE_WEIGHT_REQUIRED');
+  }
   if (Number(rate.max_weight) > 0 && weight > Number(rate.max_weight)) {
     throw new WorkflowError(
       `Weight ${weight} kg exceeds rate ${rate.name} limit (${Number(rate.max_weight)} kg)`,

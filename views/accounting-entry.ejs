@@ -1,0 +1,58 @@
+<% const [r, incoming] = rows; %>
+<link rel="stylesheet" href="/css/accounting-records.css">
+<div class="records">
+  <nav><a href="/accounting">← สมุดบัญชี</a> · <a href="/accounting/history?entry=<%=id%>">ประวัติ #<%=id%></a></nav>
+  <h1>ตรวจสอบรายการ #<%=id%></h1>
+  <section>
+    <% for(const row of rows){ %>
+      <p><%=row.entry_date%> · <%=row.title%> · <%=row.amount%> <%=row.currency%> · กระเป๋า #<%=row.wallet_id%></p>
+    <% } %>
+    <% if(incoming){ %><small>การแก้ไขหรือยกเลิกมีผลทั้งสองกระเป๋า หากเปลี่ยนคู่กระเป๋า ให้ยกเลิกแล้วบันทึกใหม่</small><% } %>
+  </section>
+  <% function common() { %>
+    <input type="hidden" name="_csrf" value="<%=csrfToken%>">
+    <input type="hidden" name="version" value="<%=version%>">
+    <input type="hidden" name="requestId" value="<%=requestId%>">
+    <label>เหตุผลที่บันทึกในประวัติ<input name="reason" required maxlength="500" pattern=".*\S.*"></label>
+  <% } %>
+  <% for(const f of proofs){ %><a href="/accounting/file/<%=f.id%>"><%=f.id===r.proof_id?"สลิปปัจจุบัน":"สลิปเดิม"%> #<%=f.id%></a> <% } %>
+  <% if(!cancelOnly){ %>
+  <form action="/accounting/entries/<%=id%>/edit" enctype="multipart/form-data" method="post">
+    <label>เปลี่ยนสลิป (เก็บไฟล์เดิม)<input type="file" name="proof" accept="image/jpeg,image/png,application/pdf"></label>
+    <h2>แก้ไขรายการ</h2>
+    <div class="fields">
+      <label>วันที่<input name="entry_date" type="date" required value="<%=r.entry_date%>" max="<%=incoming ? today : '9999-12-31'%>"></label>
+      <% if(incoming){ %>
+        <label>โอนออก (<%=r.currency%>)<input name="outAmount" type="number" min="0.01" step="0.01" required value="<%=r.amount%>"></label>
+        <label>รับเข้า (<%=incoming.currency%>)<input name="inAmount" type="number" min="0.01" step="0.01" required value="<%=incoming.amount%>"></label>
+      <% } else { %>
+        <label>กระเป๋า<select name="wallet_id" required>
+          <option value="">เลือกกระเป๋า</option>
+          <% for(const w of wallets){ %><option value="<%=w.id%>" <%=w.id==r.wallet_id?'selected':''%>><%=w.name%> · <%=w.currency%></option><% } %>
+        </select></label>
+        <label>หมวด<select name="category" required>
+          <% for(const key of options){ %><option value="<%=key%>" <%=key===r.category?'selected':''%>><%=categories[key]%></option><% } %>
+        </select></label>
+        <% if(r.entry_type==='EXPENSE'){ %><label>แหล่งเงิน<select name="funding_source" required><option value="">เลือกแหล่งเงิน</option><% for(const [key,label] of Object.entries(fundingSources)){ %><option value="<%=key%>" <%=key===r.funding_source?'selected':''%>><%=label%></option><% } %></select></label><% } %>
+        <label>ชื่อรายการ<input name="title" required maxlength="120" value="<%=r.title%>"></label>
+        <label>จำนวนเงิน<input name="amount" type="number" required min="0.01" step="0.01" value="<%=r.amount%>"></label>
+        <label>ผู้จ่าย / ผู้รับ<input name="counterparty" maxlength="120" value="<%=r.counterparty%>"></label>
+        <label>เที่ยวรถ<select name="trip_id"><option value="">ไม่ระบุ</option>
+          <% for(const t of trips){ %><option value="<%=t.id%>" <%=t.id==r.trip_id?'selected':''%>><%=t.trip_no%></option><% } %>
+        </select></label>
+        <label>รหัสออเดอร์<input name="order_id" type="number" min="1" value="<%=r.order_id%>"></label>
+      <% } %>
+    </div>
+    <label>หมายเหตุ<textarea name="description"><%=r.description%></textarea></label>
+    <% common() %>
+    <button>บันทึกการแก้ไข</button>
+  </form>
+  <% } %>
+  <form action="/accounting/entries/<%=id%>/cancel" method="post">
+    <h2>ยกเลิกรายการ</h2>
+    <p>ยอดจะถูกนำออกจากสมุดบัญชีและรายงานที่เกี่ยวข้อง ประวัติการทำรายการจะยังอยู่</p>
+    <% common() %>
+    <label><input type="checkbox" required> ยืนยันยกเลิก<%=incoming?'ทั้งสองฝั่งของการโอน':'รายการนี้'%></label>
+    <button class="cancel">ยกเลิกรายการ #<%=id%></button>
+  </form>
+</div>

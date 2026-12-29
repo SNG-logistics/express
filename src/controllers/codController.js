@@ -75,7 +75,7 @@ export async function index(req, res) {
     const [[colCount]] = await pool.query(
       `SELECT COUNT(*) AS cnt FROM orders o
        LEFT JOIN cod_settlements cs ON cs.order_id = o.id
-       WHERE o.cod_amount > 0 AND o.status NOT IN ('CLOSED', 'RETURN_TO_SENDER', 'DELIVERY_FAILED', 'CUSTOMS_REJECTED')
+       WHERE o.cod_amount > 0 AND o.status NOT IN ('CANCELLED','CLOSED', 'RETURN_TO_SENDER', 'DELIVERY_FAILED', 'CUSTOMS_REJECTED')
          AND (cs.status IS NULL OR cs.status = 'PENDING')`
     );
     const [[remitCount]] = await pool.query(

@@ -7,16 +7,17 @@ const [memberController, memberRoutes] = await Promise.all([
   readFile(new URL('../../src/routes/member.js', import.meta.url), 'utf8'),
 ]);
 
-test('member sticker route is customer-authenticated and ownership-scoped by phone', () => {
+test('member sticker route is customer-authenticated and ownership-scoped by verified account', () => {
   assert.match(
     memberRoutes,
     /router\.get\('\/member\/orders\/:jobNo\/sticker', requireCustomerLogin, member\.myOrderSticker\)/,
   );
   assert.match(memberController, /export async function myOrderSticker/);
-  assert.match(
-    memberController,
-    /WHERE o\.job_no = \?\s*\r?\n\s*AND \(s\.phone_normalized = \? OR r\.phone_normalized = \? OR s\.phone = \? OR r\.phone = \?\)/,
-  );
+  assert.match(memberController, /WHERE o\.job_no = \?\s+AND \$\{memberOwnsOrder\}/);
+  assert.match(memberController, /\[jobNo, customer\.id\]/);
+  assert.match(memberController, /ca\.phone_verified_at IS NOT NULL/);
+  assert.match(memberController, /COUNT\(\*\) = 1/);
+  assert.match(memberController, /IN \(o\.sender_id,o\.receiver_id\)/);
   assert.match(memberController, /res\.set\('Cache-Control', 'no-store'\)/);
 });
 

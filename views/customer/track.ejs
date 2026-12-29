@@ -61,9 +61,7 @@
       <span class="track-leg-badge is-supplier"><i class="fa-solid fa-store"></i></span>
       <div>
         <p class="track-leg-title"><%= t('tracking.supplierLeg') %></p>
-        <% if (quotation) { %>
-        <p class="track-leg-sub"><%= quotation.product_name || '' %></p>
-        <% } %>
+
       </div>
       <% if (supplierProgress && supplierProgress.expected > 1) { %>
       <span class="track-leg-count">
@@ -116,9 +114,6 @@
       <h2 class="track-hero-status"><%= t('status.' + order.status) %></h2>
       <p class="track-hero-note"><%= t('trackStep.' + order.status) %></p>
       <div class="track-hero-meta">
-        <span><i class="fa-solid fa-location-dot"></i> <%= t('tracking.deliverTo') %>
-          <strong><%= order.receiver_city || order.receiver_province || order.receiver_name || '–' %></strong>
-        </span>
         <span><i class="fa-regular fa-clock"></i> <%= t('tracking.lastUpdate') %>
           <strong><%= fmtDate(order.updated_at || order.created_at) %></strong>
         </span>
@@ -154,40 +149,6 @@
           <i class="fa-solid fa-circle" style="font-size: 6px; vertical-align: middle; margin-right: 4px;"></i>
           <%= t('status.' + order.status) %>
         </span>
-      </div>
-    </div>
-
-    <!-- Info Grid -->
-    <div class="tracking-details">
-      <div>
-        <small><%= t('order.sender') %></small>
-        <strong><%= order.sender_name || '–' %></strong>
-      </div>
-      <div>
-        <small><%= t('order.receiver') %></small>
-        <strong><%= order.receiver_name || '–' %></strong>
-      </div>
-      <div>
-        <small><%= t('tracking.destination') %></small>
-        <strong><%= order.receiver_city || order.receiver_province || '–' %></strong>
-      </div>
-      <div>
-        <small><%= t('order.weight') %></small>
-        <strong><%= order.declared_weight ? order.declared_weight + ' kg' : '–' %></strong>
-      </div>
-      <% if (order.cod_amount > 0) { %>
-      <div style="grid-column: 1 / -1;">
-        <small>💰 <%= t('tracking.codLabel') %></small>
-        <strong style="color:var(--portal-gold); font-size: 1.25rem;">฿<%= Number(order.cod_amount).toLocaleString() %></strong>
-      </div>
-      <% } %>
-      <div>
-        <small><%= t('tracking.createdAt') %></small>
-        <strong><%= fmtDate(order.created_at) %></strong>
-      </div>
-      <div>
-        <small><%= t('tracking.updatedAt') %></small>
-        <strong><%= fmtDate(order.updated_at || order.created_at) %></strong>
       </div>
     </div>
 

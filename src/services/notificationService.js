@@ -290,7 +290,7 @@ export async function dispatchPendingNotifications({ orderId = null, limit = 20 
 export function kickNotificationWorker(orderId = null) {
   setImmediate(() => {
     dispatchPendingNotifications({ orderId }).catch(error => {
-      console.error('[Notification] immediate dispatch failed:', error.message);
+      console.error('[Notification] immediate dispatch failed:', error?.message || error?.code || error?.name || error);
     });
   });
 }
@@ -299,12 +299,12 @@ export function startNotificationWorker(intervalMs = 30_000) {
   if (workerTimer) return workerTimer;
   workerTimer = setInterval(() => {
     dispatchPendingNotifications().catch(error => {
-      console.error('[Notification] worker failed:', error.message);
+      console.error('[Notification] worker failed:', error?.message || error?.code || error?.name || error);
     });
     // Expire timed-out rider job offers and escalate to the branch.
     import('./riderDispatchService.js')
       .then(m => m.expireStaleOffers())
-      .catch(error => console.error('[Notification] offer expiry failed:', error.message));
+      .catch(error => console.error('[Notification] offer expiry failed:', error?.message || error?.code || error?.name || error));
   }, intervalMs);
   workerTimer.unref?.();
   return workerTimer;

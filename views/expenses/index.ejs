@@ -3,15 +3,14 @@
   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
     <div>
       <h1 class="text-3xl font-black text-white flex items-center gap-3">
-        <i class="fa-solid fa-wallet text-amber-400"></i> บัญชีรายจ่าย / ลงทุน
+        <i class="fa-solid fa-building text-emerald-400"></i> <%=CATEGORY_MAP[filters.category]%>
       </h1>
-      <p class="text-slate-400 mt-1">สรุปยอดเงินลงทุน, ค่าใช้จ่ายรอบรถ, และรายจ่ายออฟฟิศ</p>
+      <p class="text-slate-400 mt-1 text-sm">รวมรายการที่รอแนบสลิป · <%= Number(summary?.row_count || expenses.length) %> รายการ</p>
     </div>
     <div class="flex items-center gap-3">
-      <% if (can.addExpense) { %>
-      <a href="/expenses/new" class="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white px-5 py-2.5 rounded-xl font-bold shadow-lg transition-all flex items-center gap-2">
-        <i class="fa-solid fa-plus"></i> บันทึกรายจ่ายใหม่
-      </a>
+      <% if(financeAccess.owner){ %>
+      <a class="rounded-xl px-4 py-3 bg-emerald-500 text-white font-bold" href="/expenses/new?backdate=1&amp;<%=backQuery%>">＋ เพิ่มรายจ่ายย้อนหลัง</a>
+      <a href="/accounting/days" class="text-amber-300">เปิดรอบเก่า</a>
       <% } %>
     </div>
   </div>
@@ -23,82 +22,29 @@
     </div>
   <% } %>
 
-  <!-- Summary Cards: 3 Categories -->
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-
+  <!-- Summary Card: Founding Capital with Proof Slips -->
+  <div class="grid grid-cols-1 gap-5">
     <!-- CAPEX -->
-    <div class="glass-panel-dark p-6 rounded-2xl border border-emerald-500/20 relative overflow-hidden group <%= filters.category === 'CAPITAL' ? 'ring-2 ring-emerald-400/60' : '' %>">
+    <div class="glass-panel-dark p-6 rounded-2xl border border-emerald-500/30 relative overflow-hidden group">
       <div class="absolute -right-6 -top-6 text-emerald-500/10 group-hover:text-emerald-500/20 transition-colors">
         <i class="fa-solid fa-building text-8xl"></i>
       </div>
       <div class="relative z-10">
-        <h3 class="text-xs font-bold text-emerald-400/70 uppercase tracking-wider mb-3 flex items-center gap-2">
-          <span class="w-2 h-2 bg-emerald-400 rounded-full"></span>เงินลงทุน/ก่อตั้ง (CAPEX)
+        <h3 class="text-xs font-bold text-emerald-400/80 uppercase tracking-wider mb-3 flex items-center gap-2">
+          <span class="w-2 h-2 bg-emerald-400 rounded-full"></span>รวม<%=CATEGORY_MAP[filters.category]%>
         </h3>
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] text-slate-400 font-semibold">🇹🇭 THB</span>
-            <span class="text-lg font-black text-white">฿ <%= (Number(summary?.total_capital_thb) || 0).toLocaleString('th-TH', {minimumFractionDigits:2}) %></span>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white/5 rounded-xl p-4">
+            <span class="text-[11px] text-slate-400 font-semibold block">🇹🇭 THB</span>
+            <span class="text-2xl font-black text-white tabular-nums">฿ <%= (Number(summary?.total_capital_thb) || 0).toLocaleString('th-TH', {minimumFractionDigits:2}) %></span>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] text-slate-400 font-semibold">🇱🇦 LAK</span>
-            <span class="text-sm font-bold text-slate-300">₭ <%= (Number(summary?.total_capital_lak) || 0).toLocaleString('th-TH') %></span>
+          <div class="bg-white/5 rounded-xl p-4">
+            <span class="text-[11px] text-slate-400 font-semibold block">🇱🇦 LAK</span>
+            <span class="text-2xl font-black text-amber-200 tabular-nums">₭ <%= (Number(summary?.total_capital_lak) || 0).toLocaleString('th-TH') %></span>
           </div>
-          <div class="flex items-center justify-between border-t border-white/5 pt-1.5 mt-1.5">
-            <span class="text-[11px] text-blue-400 font-semibold">🇺🇸 USD</span>
-            <span class="text-sm font-bold text-blue-300">$ <%= (Number(summary?.total_capital_usd) || 0).toLocaleString('en-US', {minimumFractionDigits:2}) %></span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- OPEX -->
-    <div class="glass-panel-dark p-6 rounded-2xl border border-purple-500/20 relative overflow-hidden group <%= filters.category === 'TRIP' ? 'ring-2 ring-purple-400/60' : '' %>">
-      <div class="absolute -right-6 -top-6 text-purple-500/10 group-hover:text-purple-500/20 transition-colors">
-        <i class="fa-solid fa-truck-moving text-8xl"></i>
-      </div>
-      <div class="relative z-10">
-        <h3 class="text-xs font-bold text-purple-400/70 uppercase tracking-wider mb-3 flex items-center gap-2">
-          <span class="w-2 h-2 bg-purple-400 rounded-full"></span>รายจ่ายรอบรถ (OPEX)
-        </h3>
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] text-slate-400 font-semibold">🇹🇭 THB</span>
-            <span class="text-lg font-black text-white">฿ <%= (Number(summary?.total_trip_thb) || 0).toLocaleString('th-TH', {minimumFractionDigits:2}) %></span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] text-slate-400 font-semibold">🇱🇦 LAK</span>
-            <span class="text-sm font-bold text-slate-300">₭ <%= (Number(summary?.total_trip_lak) || 0).toLocaleString('th-TH') %></span>
-          </div>
-          <div class="flex items-center justify-between border-t border-white/5 pt-1.5 mt-1.5">
-            <span class="text-[11px] text-blue-400 font-semibold">🇺🇸 USD</span>
-            <span class="text-sm font-bold text-blue-300">$ <%= (Number(summary?.total_trip_usd) || 0).toLocaleString('en-US', {minimumFractionDigits:2}) %></span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ADMIN -->
-    <div class="glass-panel-dark p-6 rounded-2xl border border-blue-500/20 relative overflow-hidden group <%= filters.category === 'ADMIN' ? 'ring-2 ring-blue-400/60' : '' %>">
-      <div class="absolute -right-6 -top-6 text-blue-500/10 group-hover:text-blue-500/20 transition-colors">
-        <i class="fa-solid fa-file-invoice text-8xl"></i>
-      </div>
-      <div class="relative z-10">
-        <h3 class="text-xs font-bold text-blue-400/70 uppercase tracking-wider mb-3 flex items-center gap-2">
-          <span class="w-2 h-2 bg-blue-400 rounded-full"></span>รายจ่ายออฟฟิศ (Admin)
-        </h3>
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] text-slate-400 font-semibold">🇹🇭 THB</span>
-            <span class="text-lg font-black text-white">฿ <%= (Number(summary?.total_admin_thb) || 0).toLocaleString('th-TH', {minimumFractionDigits:2}) %></span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] text-slate-400 font-semibold">🇱🇦 LAK</span>
-            <span class="text-sm font-bold text-slate-300">₭ <%= (Number(summary?.total_admin_lak) || 0).toLocaleString('th-TH') %></span>
-          </div>
-          <div class="flex items-center justify-between border-t border-white/5 pt-1.5 mt-1.5">
-            <span class="text-[11px] text-blue-400 font-semibold">🇺🇸 USD</span>
-            <span class="text-sm font-bold text-blue-300">$ <%= (Number(summary?.total_admin_usd) || 0).toLocaleString('en-US', {minimumFractionDigits:2}) %></span>
+          <div class="bg-white/5 rounded-xl p-4">
+            <span class="text-[11px] text-blue-400 font-semibold block">🇺🇸 USD</span>
+            <span class="text-2xl font-black text-blue-300 tabular-nums">$ <%= (Number(summary?.total_capital_usd) || 0).toLocaleString('en-US', {minimumFractionDigits:2}) %></span>
           </div>
         </div>
       </div>
@@ -109,18 +55,14 @@
   <div class="glass-panel-dark rounded-2xl border border-amber-500/30 p-6 relative overflow-hidden"
        x-data="{
          displayCurrency: 'THB',
-         rateThbLak: <%= rates.thb_lak %>,
-         rateUsdThb: <%= rates.usd_thb %>,
          grandTotalThb: <%= Number(summary?.grand_total_thb) || 0 %>,
          grandTotalLak: <%= Number(summary?.grand_total_lak) || 0 %>,
          grandTotalUsd: <%= Number(summary?.grand_total_usd) || 0 %>,
          get convertedTotal() {
-           const totalInThb = this.grandTotalThb 
-             + (this.grandTotalLak / this.rateThbLak) 
-             + (this.grandTotalUsd * this.rateUsdThb);
+           const totalInThb = <%=converted.thb%>;
            if (this.displayCurrency === 'THB') return { symbol: '฿', value: totalInThb, decimals: 2 };
-           if (this.displayCurrency === 'LAK') return { symbol: '₭', value: totalInThb * this.rateThbLak, decimals: 0 };
-           if (this.displayCurrency === 'USD') return { symbol: '$', value: totalInThb / this.rateUsdThb, decimals: 2 };
+           if (this.displayCurrency === 'LAK') return { symbol: '₭', value: <%=converted.lak%>, decimals: 0 };
+           if (this.displayCurrency === 'USD') return { symbol: '$', value: <%=converted.usd%>, decimals: 2 };
            return { symbol: '฿', value: totalInThb, decimals: 2 };
          }
        }">
@@ -143,7 +85,7 @@
           <div class="text-lg font-bold text-amber-400 mb-1" x-text="displayCurrency"></div>
         </div>
         <p class="text-xs text-slate-500 mt-2">
-          อัตราแลกเปลี่ยน: 1 THB = <span x-text="rateThbLak.toLocaleString()"></span> LAK &nbsp;|&nbsp; 1 USD = <span x-text="rateUsdThb"></span> THB
+          ใช้อัตราตามวันที่จ่าย หากไม่มีใช้ค่าประมาณ 580 LAK/THB และ 36 THB/USD
           <a href="/settings/member#fx" class="ml-2 text-amber-500 hover:text-amber-400 underline underline-offset-2">แก้ไขเรท</a>
         </p>
       </div>
@@ -262,18 +204,10 @@
   }
   </script>
 
-  <!-- Category filter — real search filter (submits the form above, so it also
-       narrows the totals, print report, and Excel export, not just this table) -->
-  <div class="flex gap-2 p-1 bg-white/5 rounded-xl w-fit">
-    <button type="button" onclick="setExpenseCategory('')"
-      class="px-4 py-2 rounded-lg text-sm font-bold transition-all <%= !filters.category ? 'bg-amber-500 text-white' : 'text-slate-400 hover:text-white' %>">ทั้งหมด</button>
-    <button type="button" onclick="setExpenseCategory('CAPITAL')"
-      class="px-4 py-2 rounded-lg text-sm font-bold transition-all <%= filters.category === 'CAPITAL' ? 'bg-emerald-500 text-white' : 'text-slate-400 hover:text-white' %>">เงินลงทุน</button>
-    <button type="button" onclick="setExpenseCategory('TRIP')"
-      class="px-4 py-2 rounded-lg text-sm font-bold transition-all <%= filters.category === 'TRIP' ? 'bg-purple-500 text-white' : 'text-slate-400 hover:text-white' %>">รอบรถ</button>
-    <button type="button" onclick="setExpenseCategory('ADMIN')"
-      class="px-4 py-2 rounded-lg text-sm font-bold transition-all <%= filters.category === 'ADMIN' ? 'bg-blue-500 text-white' : 'text-slate-400 hover:text-white' %>">ออฟฟิศ</button>
-  </div>
+  <div class="flex flex-wrap gap-2">
+  <% for(const [code,label] of Object.entries(CATEGORY_MAP)){ %>
+    <button type="button" onclick="setExpenseCategory('<%=code%>')" class="p-2 rounded-lg <%=filters.category===code?'bg-emerald-500 text-white':'text-slate-300'%>"><%=label%></button>
+  <% } %></div>
   <script>
   function setExpenseCategory(cat) {
     const form = document.getElementById('expensesFilterForm');
@@ -292,7 +226,7 @@
             <th class="p-4 font-bold">หมวดหมู่</th>
             <th class="p-4 font-bold">ประเภท / รายละเอียด</th>
             <th class="p-4 font-bold text-right">ยอดเงิน</th>
-            <th class="p-4 font-bold">ผู้จ่าย/นักลงทุน</th>
+            <th class="p-4 font-bold">แหล่งเงิน</th><th class="p-4 font-bold">ผู้จ่าย</th>
             <th class="p-4 font-bold">รอบรถ</th>
             <th class="p-4 font-bold text-center">หลักฐาน</th>
             <th class="p-4 font-bold text-right">จัดการ</th>
@@ -300,7 +234,7 @@
         </thead>
         <tbody class="divide-y divide-white/5 text-sm">
           <% if (expenses.length === 0) { %>
-            <tr><td colspan="8" class="p-8 text-center text-slate-500">ยังไม่มีประวัติรายจ่าย</td></tr>
+            <tr><td colspan="9" class="p-8 text-center text-slate-500">ยังไม่มีประวัติรายจ่าย</td></tr>
           <% } else { %>
             <% expenses.forEach(e => { %>
               <tr class="hover:bg-white/5 transition-colors group">
@@ -342,7 +276,9 @@
                   <% } %>
                 </td>
                 <td class="p-4 text-slate-300">
-                  <%= e.paid_by || '-' %>
+                  <%= fundingSources[e.funding_source] || "ยังไม่ระบุ" %></td><td class="p-4"><%= e.paid_by || '-' %>
+                  <div class="text-xs text-slate-400">จ่ายจาก <%= e.wallet_name || 'ไม่ระบุ' %></div>
+                  <div class="text-xs text-slate-400">คนบันทึก <%= e.created_by_name || '-' %></div>
                 </td>
                 <td class="p-4">
                   <% if (e.trip_id) { %>
@@ -354,22 +290,30 @@
                   <% } %>
                 </td>
                 <td class="p-4 text-center">
-                  <% if (e.receipt_image) { %>
-                    <a href="<%= e.receipt_image %>" target="_blank" class="w-8 h-8 rounded bg-white/5 hover:bg-white/10 flex items-center justify-center mx-auto transition-colors text-slate-300 hover:text-white" title="ดูบิลใบเสร็จ">
+                  <% const proofHref = e.proof_file_id ? '/accounting/file/' + e.proof_file_id : e.receipt_image; %>
+                  <% if (proofHref) { %>
+                    <a href="<%= proofHref %>" target="_blank" rel="noopener" class="w-8 h-8 rounded bg-emerald-500/15 hover:bg-emerald-500/25 flex items-center justify-center mx-auto transition-colors text-emerald-300 hover:text-white" title="ดูสลิปหลักฐาน">
                       <i class="fa-solid fa-receipt"></i>
                     </a>
                   <% } else { %>
-                    <span class="text-slate-600">-</span>
+                    <span class="text-amber-300">รอแนบสลิป</span>
                   <% } %>
                 </td>
                 <td class="p-4 text-right">
-                  <% if (can.deleteExpense) { %>
-                    <form action="/expenses/<%= e.id %>/delete" method="POST" onsubmit="return confirm('ยืนยันลบรายการรายจ่ายนี้?');" class="inline">
+                  <% if (can.deleteExpense && e.ledger_entry_id) { %>
+                    <a href="/accounting/entries/<%= e.ledger_entry_id %>"
+                       class="text-amber-400 hover:text-amber-300 p-2 transition-colors"
+                       title="แก้ไขรายการ">
+                      <i class="fa-solid fa-pen-to-square"></i>
+                    </a>
+                    <form action="/expenses/<%= e.id %>/delete" method="POST" class="inline">
                       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                      <button class="text-slate-500 hover:text-red-400 p-2 transition-colors" title="ลบรายการ">
+                      <button class="text-slate-500 hover:text-red-400 p-2 transition-colors" title="ยกเลิกรายการ">
                         <i class="fa-solid fa-trash"></i>
                       </button>
                     </form>
+                  <% } else if (can.deleteExpense) { %>
+                    <span class="text-slate-600" title="ไม่พบรายการบัญชีที่ยังใช้งาน">-</span>
                   <% } %>
                 </td>
               </tr>
@@ -377,6 +321,8 @@
           <% } %>
         </tbody>
       </table>
+      <% if(page>1){ %><a class="text-amber-300" href="/expenses?<%=backQuery%>&amp;page=<%=page-1%>">← หน้าก่อน</a><% } %>
+      <% if(summary.row_count>page*500){ %><a class="text-amber-300" href="/expenses?<%=backQuery%>&amp;page=<%=page+1%>">รายการเก่ากว่า →</a><% } %>
     </div>
   </div>
 </div>

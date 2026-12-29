@@ -1,0 +1,182 @@
+<link rel="stylesheet" href="/css/capital.css">
+<%
+const {fmt,decimal,labels,groups,funding,baseTypes,statuses,categories}=capital;
+const {currency,cycle,closed,old,records,wallets,version,start,resetPeriod,investors=[],oldBalances=[]}=v;
+const periodReady = v.periodReady !== false && Array.isArray(v.investors) && Array.isArray(v.oldBalances);
+const base='/accounting/capital', query='?currency='+currency;
+const review=cycle?.state==='REVIEW', submitted=cycle?.state==='SUBMITTED';
+const prior=new Date(Date.parse(start)-86400000).toISOString().slice(0,10);
+const stage={REVIEW:'ตรวจยอดเดิม',SUBMITTED:'รออนุมัติปิดยอด',CLOSED:'เปิดงบใหม่'};
+const actions={confirmActual:'ยืนยันยอดจริง',start:'เริ่มรอบ',move:'เลื่อนวัน',wallet:'เพิ่มบัญชี',check:'ตรวจยอด',base:'ข้อมูลตั้งต้น',old:'ตรวจรายจ่าย',void:'ถอนข้อมูล',submit:'ส่งปิดยอด',close:'ปิดยอด',return:'ส่งกลับ',fund:'รับทุน / กู้',fix:'ขอปรับยอด',settle:'ขอชำระหนี้',reserve:'ขอกันสำรอง',limit:'ขอจัดสรร',spend:'ขอเบิก',verify:'ตรวจเงินเข้า',reject:'ปฏิเสธ',approve:'อนุมัติ',pay:'จ่ายจริง'};
+function form(action,id){ %>
+<form method="post" enctype="multipart/form-data" action="<%=base+query%>&amp;_csrf=<%=encodeURIComponent(csrfToken)%>">
+<input type="hidden" name="action" value="<%=action%>">
+<input type="hidden" name="requestId" value="<%=randomUUID()%>">
+<input type="hidden" name="version" value="<%=version%>">
+<% if(id){ %><input type="hidden" name="id" value="<%=id%>"><% } }
+function end(caption,danger=false){ %><button class="<%=danger?'warn':''%>"><%=caption%></button></form><% }
+function options(keys,selected){ for(const k of keys){ %><option value="<%=k%>" <%=selected===k?'selected':''%>><%=labels[k]%></option><% } }
+function select(keys,selected){ %><label>ประเภท<select name="subtype" required><% options(keys,selected) %></select></label><% }
+function date(value=today){ %><label>วันที่<input type="date" name="date" value="<%=value%>" required></label><% }
+function amount(zero=false,value=''){ %><label>จำนวน (<%=currency%>)<input type="number" min="<%=zero?'0':'0.01'%>" step="0.01" name="amount" value="<%=value%>" required></label><% }
+function title(label){ %><label><%=label%><input name="title" maxlength="120" required></label><% }
+function reason(required=true){ %><label>เหตุผล<input name="reason" maxlength="500" <%=required?'required':''%>></label><% }
+function ref(){ %><label>เลขเอกสาร / เลขอ้างอิง<input name="ref" maxlength="100" required></label><% }
+function proof(required=true){ %><label>หลักฐาน · PDF, PNG, JPG ≤ 4 MB<input type="file" name="proof" accept="application/pdf,image/png,image/jpeg" <%=required?'required':''%>></label><% }
+function doc(id,caption='หลักฐาน'){ if(id){ %><a href="<%=base%>/document/<%=id%>"><%=caption%> #<%=id%></a><% } }
+function wallet(){ %><label>บัญชี<select name="wallet" required><option value="">เลือกบัญชี</option><% for(const w of wallets.filter(w=>w.is_active)){ %><option value="<%=w.id%>"><%=w.name%></option><% } %></select></label><% }
+function classify(row={}){ select(categories,row.subtype); %><label>สถานะชำระ<select name="settlement" required><option value="">เลือกสถานะ</option><% options(statuses,row.settlement) %></select></label><% }
+function target(r){ %><input type="hidden" name="target" value="<%=r.key%>"><% }
+%>
+<div class="capital"><nav><a href="/accounting/overview#invest">＋ ใครลงเงิน</a><a href="/accounting/overview#pay">ใครจ่าย</a><a href="/accounting/overview#advance">ใครเบิก</a></nav>
+<% if(currency==='THB'){ %><nav><a href="/accounting/trip-funds">เงินวิ่งรถ · เริ่ม 01/10/2026 · ยอดตั้งต้น 0.00 บาท · ดูทะเบียน ↗</a></nav><% } %>
+<header><div><small>การเงินบริษัท / <%=currency%></small><h1>เงินทุน / แบ่งงบ</h1>
+<p><%=cycle?stage[cycle.state]+' · รอบเริ่ม '+start:'เริ่มจากตรวจยอดและหลักฐานก่อนกำหนดวงเงิน'%></p></div>
+<nav><% for(const c of ['THB','LAK','USD']){ %><a class="<%=currency===c?'active':''%>" href="?currency=<%=c%>"><%=c%></a><% } %></nav></header>
+<% if(!periodReady){ %><p class="red">ข้อมูลรอบบริษัทไม่พร้อม กรุณาตรวจรุ่นโปรแกรมและฐานข้อมูล 052 ก่อนเปิดรอบใหม่</p><% } else if(!resetPeriod){ %><section id="period-reset"><h2>ปิดรอบเก่า / เปิดรอบใหม่</h2>
+<p>ก่อนยืนยัน ระบบจะสำรองสมุดบัญชี รายจ่าย เงินทุน หลักฐาน อ้างอิง และยอดค้างไว้ในฐานข้อมูล ข้อมูลเดิมจะไม่ถูกลบ และรายการที่ยังไม่ยืนยันยังไม่ถูกนำมาบวกเป็นเงินรอบใหม่</p>
+<% if(manager){ form('reset');date(); %>
+<label>เงินสดที่มีอยู่จริง (<%=currency%>)<input type="number" min="0" step="0.01" name="cash" value="0" required></label>
+<label>เงินในธนาคารที่มีอยู่จริง (<%=currency%>)<input type="number" min="0" step="0.01" name="bank" value="0" required></label>
+<label>ผู้ลงทุนใหม่ (ถ้ามี)<input name="investor" maxlength="120"></label>
+<label>เงินลงทุนใหม่ (<%=currency%>)<input type="number" min="0" step="0.01" name="investment" value="0" required></label>
+<label>เลขอ้างอิงเงินลงทุน<input name="investmentRef" maxlength="100"></label>
+<label>หลักฐานการรับเงิน · PDF, PNG, JPG ≤ 4 MB<input type="file" name="proof" accept="application/pdf,image/png,image/jpeg"></label>
+<label><input type="checkbox" required> ยืนยันสรุปยอดและสำรองข้อมูลทั้งหมดก่อนเปิดรอบใหม่</label>
+<% end('ปิดรอบเก่า / เปิดรอบใหม่',true); }else{ %><p>เฉพาะเจ้าของหรือผู้จัดการที่มีสิทธิ์ยืนยันได้</p><% } %>
+</section>
+<% } else { %>
+<section id="period-reset"><h2>รอบบัญชีใหม่</h2>
+<p>เริ่มเมื่อ <%=resetPeriod.start_date%> · เงินสดจริง <%=fmt(resetPeriod.openingCash)%> <%=currency%> · เงินธนาคารจริง <%=fmt(resetPeriod.openingBank)%> <%=currency%></p></section>
+<% } %>
+<% if(!cycle){ %>
+<section><h2>ตั้งวันเริ่มงบใหม่</h2>
+<p>ระบบจะแสดงรายจ่ายทั้งหมดก่อนวันที่เลือก เลือกวันหลังรายจ่ายเดิมรายการสุดท้าย บัญชีแต่ละสกุลแยกกัน</p>
+<% if(manager){ form('start');date();end('เริ่มตรวจยอดเดิม'); }else{ %>รอผู้จัดการเริ่มรอบบัญชี<% } %>
+</section>
+<% } else { %>
+<nav class="tools" id="capital-nav"><% if(periodReady){ %><a href="#period-reset">ปิดรอบเก่า / เปิดรอบใหม่</a><% } %><a href="#overview">ภาพรวม</a><% if(periodReady){ %><a href="#investors">คนลงเงิน</a><a href="#old-balances">เงินค้างรอบเก่า</a><% } %><% if(closed){ %><a href="#fund">ทุน</a><a href="#debt">หนี้สิน</a><a href="#budget">งบประมาณ</a><% if(writer){ %><a href="#spend">＋ ขอเบิก</a><% } } %><a href="#balances">ตรวจยอด</a><% if(review && writer){ %><a href="#initial">ทุนตั้งต้น</a><% } %><a href="#past"><%=closed?"รายจ่ายเดิม":"รายจ่ายเดิม / ปิดยอด"%></a><a href="#requests">คำขอ</a><a href="#audit">ประวัติ</a>
+<a href="<%=base%>/report.xlsx<%=query%>">Excel ↓</a><a href="<%=base%>/report.pdf<%=query%>">PDF ↓</a></nav>
+<div class="kpis">
+<% for(const [k,val] of [['เงินคงเหลือตามบัญชี',v.liquid],['หนี้คงค้าง',v.debt],['งบใหม่หลังกันสำรอง',v.budget],['ยังแบ่งได้อีก',v.assignable]]){ %>
+<article><small><%=k%></small><strong class="<%=val<0?'red':''%>"><%=fmt(val)%></strong><%=currency%></article><% } %>
+<% if(periodReady){ %><article><small>รอบใหม่ · เงินสดและธนาคารจริง</small><strong><%=fmt(resetPeriod?(resetPeriod.openingCash+resetPeriod.openingBank):0)%></strong><%=currency%></article>
+<article><small>รอบเก่า · เงินลงทุนเดิม / รายการรอตรวจ</small><strong><%=fmt(v.oldTotal)%></strong><%=currency%> / <%=v.old.filter(r=>r.settlement===null||r.settlement==='').length%> รายการ</article>
+<article><small>เงินลงทุนใหม่รอบปัจจุบัน</small><strong><%=fmt(investors.reduce((s,r)=>s+r.newInvestment,0))%></strong><%=currency%></article><% } %>
+</div>
+<section id="overview"><h2>ภาพรวมเจ้าของบริษัท <small><%=closed?'':'· ตัวเลขระหว่างตรวจสอบ'%></small></h2>
+<div class="figures"><% for(const [name,val] of v.metrics){ %><div><span><%=name%></span><b><%=fmt(val)%></b></div><% } %></div>
+<p>งบใหม่ = เงินสดและเงินฝาก ณ วันยกมา + ทุนเพิ่มและเงินกู้ที่รับแล้ว − ภาระหนี้ตั้งต้นและเงินกู้ − เงินสำรอง ไม่หักรายจ่ายเดิมที่บริษัทจ่ายแล้วซ้ำ</p>
+<p>ยอดเงินมาจากสมุดบัญชี ส่วนของที่บริษัทมี ใช้ราคาที่ลงไว้</p></section>
+<% if(periodReady){ %><section id="investors"><h2>ใครลงเงินไว้บ้าง</h2>
+<% if(!investors.length){ %><p>ยังไม่มีรายชื่อผู้ลงทุนในรอบที่เปิดไว้ เพิ่มผู้ลงทุนรายใหม่ได้ทันทีเมื่อบันทึกเงินลงทุนใหม่</p><% } %>
+<% if(investors.length){ %><div class="wide"><table><thead><tr><th>ชื่อผู้ลงทุน</th><th>เดิมยืนยัน</th><th>เดิมรอตรวจ</th><th>ลงทุนเพิ่มรอบใหม่</th><th>สะสมยืนยัน</th><th>ต้องคืน</th><th>คืนแล้ว</th><th>ยังต้องคืน</th></tr></thead><tbody>
+<% for(const r of investors){ %><tr><td><%=r.name%></td><td><%=fmt(r.oldConfirmed)%></td><td><%=fmt(r.oldPending)%></td><td><%=fmt(r.newInvestment)%></td><td><%=fmt(r.accumulatedConfirmed)%></td><td><%=fmt(r.totalDue)%></td><td><%=fmt(r.returnedAmount)%></td><td><%=fmt(r.remainingDue)%></td></tr><% } %>
+</tbody></table></div><% } %></section>
+<section id="old-balances"><h2>เงินค้างรอบเก่า</h2>
+<% if(!resetPeriod){ %><p>รายละเอียดยอดค้างจะถูกบันทึกแยกไว้ทันทีเมื่อปิดรอบเก่าและเปิดรอบใหม่</p><% } else if(!oldBalances.length){ %><p>ไม่มียอดค้างที่บันทึกไว้ในรอบเก่า</p><% } %>
+<% const oldLabels={OLD_INVESTMENT_PENDING:'เงินลงทุนเดิมรอตรวจสอบ',OWNER_DUE:'เงินที่ต้องคืนเจ้าของ',INVESTOR_DUE:'เงินที่ต้องคืนผู้ลงทุน',ADVANCE_UNCLEARED:'เงินเบิกที่ยังไม่เคลียร์',MERCHANT_SHIPPING:'ร้านค้าค้างค่าขนส่ง',TAX_REFUND:'ค่าภาษีที่ยังไม่ได้เก็บคืน',EXPENSE_PENDING:'รายจ่ายที่ยังตรวจสอบไม่ได้',OTHER:'ยอดค้างอื่น'}; %>
+<% for(const r of oldBalances){ %><details><summary><%=oldLabels[r.category]%> · <%=r.title%> · <%=fmt(r.remaining)%> <%=currency%></summary>
+<p>ยอดเดิม <%=fmt(r.original)%> · สถานะ <%=r.state%> · อ้างอิง <%=r.source_key||'–'%></p>
+<% doc(r.document_id) %></details><% } %></section>
+
+<% } %><section id="balances"><h2>เงินสดและธนาคาร</h2>
+<p>ตรวจยอด<%=closed?'ปัจจุบัน':'สิ้นวันที่ '+prior%> แยกทุกบัญชี รวมบัญชีที่ยอดเป็นศูนย์ การแนบหลักฐานไม่เปลี่ยนยอดในสมุดบัญชี</p>
+<% for(const w of wallets){ %>
+<details><summary><%=w.name%> · <%=fmt(closed?w.balance:w.opening)%> · <span class="<%=w.match?'good':'red'%>"><%=w.match?'ตรงกับยอดตรวจล่าสุด':w.latest?'มียอดต่าง':'รอตรวจ'%></span></summary>
+<% if(w.adjustment){ %><p>ยอดเดิม <%=fmt(w.rawOpening)%> · ปรับคืนยอดที่ไม่ได้จ่ายจากบริษัท <%=fmt(w.adjustment)%> · ยอดยกมา <%=fmt(w.opening)%> การปรับนี้ลงสมุดวันที่เริ่มรอบเมื่ออนุมัติปิดยอด</p><% } %>
+<% if(w.latest){ %><p><%=labels[w.latest.subtype]%> · ตรวจ <%=w.latest.occurred%> · <%=fmt(w.latest.value)%> · ส่วนต่าง <%=fmt(w.latest.value-(closed?w.balance:w.opening))%> · <%=w.latest.reason%> <% doc(w.latest.document_id) %></p><% } %>
+<% if(writer && !submitted){ form('check'); %>
+<input type="hidden" name="wallet" value="<%=w.id%>">
+<% select(closed?[w.first?.subtype]:['CASH','BANK']);amount(true);ref();proof();end('บันทึกยอดตรวจนับ'); } %>
+</details><% } %>
+<% if(manager && review){ %><details><summary>เพิ่มบัญชีเงินสดหรือธนาคาร</summary>
+<p>เพิ่มกระเป๋าใหม่โดยไม่เปลี่ยนบัญชีเดิม กรอกยอดยกมาก่อนวันเริ่มงบเฉพาะบัญชีที่ยังไม่เคยลงสมุด ห้ามนำยอดจากบัญชีเดิมมาใส่ซ้ำ ใช้ชื่อย่อและเลขท้ายบัญชี</p>
+<% form('wallet');title('ชื่อบัญชี');select(['BANK','CASH']);amount(true);ref();proof();end('เพิ่มบัญชี'); %></details><% } %>
+</section>
+<% if(review && writer){ %>
+<section id="initial"><h2>ทะเบียนทุนและทรัพย์สินตั้งต้น</h2><p>ลงเฉพาะเงินที่แต่ละคนลงทุนจริง แยกเป็นรายคน ไม่ต้องบันทึกยอดรวมซ้ำ เงินที่เจ้าของจ่ายแทนให้ลงที่รายจ่ายเดิม</p>
+<% form('base');select(baseTypes);title('ผู้ลงทุน / ทรัพย์สิน / เจ้าหนี้');date(prior);amount();ref();proof();end('ลงทะเบียน'); %></section>
+<% } %>
+<section id="past"><h2>รายจ่ายก่อน <%=start%> · <%=fmt(v.oldTotal)%> <%=currency%></h2>
+<p>ตรวจหมวดและผู้จ่ายทุกรายการ ระบุเหตุผลหากวัน ชื่อ และยอดตรงกับรายการอื่น เลือก “ซ้ำ” เพื่อตัดออกจากสรุปโดยเก็บต้นฉบับไว้</p>
+<% if(!closed){ for(const msg of v.blockers){ %><p class="red"><%=msg%></p><% } } %>
+<% if(old.length){ %>
+<div class="past-tools">
+<label>ค้นหารายจ่ายเดิม<input type="search" id="past-search" placeholder="เลขรายการ วันที่ ชื่อรายการ หรือผู้จ่าย"></label>
+<label>ตรวจสอบ<select id="past-status"><option value="">ทั้งหมด</option><option value="pending">รอตรวจ</option><option value="duplicate">อาจซ้ำ</option></select></label>
+<span id="past-count" aria-live="polite"></span>
+</div>
+<% } %>
+<% for(const r of old){ %>
+<details data-pending="<%=!labels[r.settlement]%>" data-duplicate="<%=!!r.duplicate%>" data-payer="<%=r.payer%>"><summary><%=r.key%> · <%=r.occurred%> · <%=r.title%> · <%=fmt(r.value)%> · <%=labels[r.settlement]||'รอตรวจ'%> <span class="red"><%=r.duplicate?'อาจซ้ำ':''%></span></summary>
+<p><%=labels[r.subtype]%> · ผู้จ่าย <%=r.payer||'–'%> · <%=r.reason%> <% doc(r.document_id) %>
+<% if(/^\/uploads\/expenses\/[\w.-]+$/.test(r.receipt_image)){ %><a href="<%=r.receipt_image%>">หลักฐานเดิม</a><% } %>
+<% if(r.fix){ %> · ปรับตามคำขอ #<%=r.fix%><% } %></p>
+<% if(review && writer && !r.id){ form('old'); %><input type="hidden" name="source" value="<%=r.source_expense%>">
+<% classify(r);reason(r.duplicate);proof(!r.receipt_image);end('ตรวจรายการเดิม'); } %>
+<% if(closed && writer){ form('fix');target(r);classify(r);amount(false,decimal(r.value));reason();proof();end('ขออนุมัติปรับยอด'); } %>
+</details><% } %>
+<% if(!old.length){ %><p>ไม่มีรายการเดิมในสกุลนี้</p><% } %>
+<% if(review && writer){ %><details><summary>เพิ่มรายจ่ายเดิมที่ยังไม่มีในระบบ</summary>
+<% form('old');date(prior);title('รายการ / ผู้จ่าย');classify();amount();reason(false);ref();proof();end('เพิ่มรายจ่ายเดิม'); %></details><% } %>
+<% if(!closed){
+if(manager && review){ %><details><summary>เลื่อนวันเริ่มงบ</summary><% form('move');date(start);end('เลื่อนวันเริ่ม'); %></details><% }
+if(writer && review && !v.blockers.length){ form('submit');end('ส่งรายงานปิดยอดให้ผู้อนุมัติ'); }
+if(manager && submitted){ if(cycle.submitted_by!==uid){ form('close'); %>
+<label><input type="checkbox" required> ตรวจรายงานและหลักฐานครบ ยืนยันล็อกข้อมูลก่อน <%=start%></label>
+<% end('อนุมัติปิดยอดเดิม',true); } form('return');reason();end('ส่งกลับแก้ไข'); }
+} else { %><p>ปิดโดยผู้ใช้ #<%=cycle.closed_by%> · <%=new Date(cycle.closed_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})%> · ขอปรับยอดผ่านรายการด้านบน</p>
+<details><summary>ดูรายงานต้นฉบับ ณ วันที่ปิด</summary>
+<% const original=JSON.parse(cycle.snapshot); %>
+<p>รายจ่าย <%=fmt(original.oldTotal)%> · จ่ายแล้ว <%=fmt(original.oldPaid)%> · เงินยกมา <%=fmt(original.opening)%> · หนี้ <%=fmt(original.debt)%></p>
+<% for(const r of original.old){ %><p><%=r.key%> · <%=r.title%> · <%=labels[r.settlement]%> · <%=fmt(r.value)%></p><% } %></details><% } %></section>
+
+<% if(closed){ %>
+<section id="fund"><h2>ใครลงเงินเพิ่ม / ยืมจากใคร</h2>
+<p>บันทึกเมื่อเงินเข้าแล้ว ต้องมีผู้ตรวจและผู้อนุมัติแยกจากผู้ยื่น เงินจะเข้ากระเป๋าเมื่ออนุมัติ</p>
+<% if(writer){ form('fund');select(funding);title('ผู้ให้เงิน');date();amount();wallet();ref();proof();end('ส่งตรวจเงินเข้า'); } %></section>
+<section id="debt"><h2>หนี้และเงินที่ต้องคืน</h2>
+<% if(!v.obligations.length){ %><p>ยังไม่มีภาระที่บันทึก</p><% } %>
+<% for(const r of v.obligations){ %>
+<details><summary><%=r.title%> · <%=fmt(r.value)%> · <%=r.settled?.state==='PAID'?'ชำระแล้ว':r.settled?'ยื่นขอชำระแล้ว':'คงค้าง'%></summary>
+<p><%=labels[r.settlement]||labels[r.subtype]%> · <%=r.key%></p>
+<% if(writer&&!r.settled){ form('settle');target(r);reason();proof();end('ขอชำระเต็มยอด'); } %></details>
+<% } %></section>
+<section id="budget"><h2>แบ่งเงินไว้ใช้อะไรบ้าง</h2><p>อนุมัติเงินสำรองทั้งสองส่วนก่อนจัดสรรงบ กำหนดเป็นศูนย์ได้ งบฉุกเฉินในแผนเป็นวงเงินใช้จ่ายแยกจากเงินสำรองที่กันไว้</p>
+<div class="wide"><table><thead><tr><th>แผนงาน</th><th>อนุมัติ</th><th>จ่ายจริง</th><th>รอจ่าย</th><th>เหลือ</th></tr></thead><tbody>
+<% for(const l of v.limits){ %><tr><td><%=l.name%></td><td><%=fmt(l.allocated)%></td><td><%=fmt(l.paid)%></td><td><%=fmt(l.committed)%></td><td class="good"><%=fmt(l.left)%></td></tr><% } %>
+</tbody></table></div>
+<% if(writer){ %>
+<details><summary>กำหนดเงินสำรอง</summary><% form('reserve');select(['OP','SAFE']);amount(true);title('เหตุผล');end('เสนอเงินสำรอง'); %></details>
+<details><summary>จัดสรร / ขอเพิ่มวงเงิน</summary><% form('limit');select(Object.keys(groups));amount();title('แผนการใช้เงิน');end('ขออนุมัติวงเงินเพิ่ม'); %></details>
+<details id="spend"><summary>ขอเงินไว้ใช้</summary><% form('spend');select(Object.keys(groups));title('เอาไปทำอะไร');amount(); %>
+<label>หมวดบัญชี<select name="category"><option value="ADMIN">ดำเนินงาน</option><option value="CAPITAL">ลงทุน</option><option value="TRIP">รอบรถ</option></select></label>
+<label>รหัสเที่ยวรถ (กรณีรอบรถ)<input name="trip" type="number" min="1"></label>
+<% ref();proof();end('ส่งคำขอเบิก'); %></details>
+<% } %></section>
+<% } %>
+<section id="requests"><h2>รายการและคำขอ · <%=records.length%></h2>
+<label>สถานะคำขอ
+<select id="request-state"><option value="">ทั้งหมด</option><option value="waiting">รอตรวจ / อนุมัติ</option><option value="payable">รอจ่าย</option><option value="paid">จ่ายแล้ว</option></select></label>
+<p id="request-count" aria-live="polite"></p>
+<% for(const r of [...records].reverse()){ const quick=r.reference_no?.startsWith('DIRECT-') && !r.approved_by && r.ledger_id; %>
+<details data-stage="<%= ['PENDING','VERIFIED'].includes(r.state)?'waiting':r.state==='APPROVED' && ['SPEND','SETTLE'].includes(r.kind)?'payable':r.state==='PAID'?'paid':'other' %>"><summary>#<%=r.id%> · <%=quick?(r.kind==='FUND'?'ลงเงิน':'จ่ายเงิน'):labels[r.kind]%> · <%=r.title%> · <%=fmt(r.value)%> <span class="badge"><%=quick?'ยืนยันแล้ว':r.state==='PAID'?'ชำระแล้ว':labels[r.state]%></span></summary>
+<p><%=r.occurred%> · <%=labels[r.subtype]%> · <%=labels[r.settlement]%> · <%=quick?'':r.reference_no%> <%=r.target_key%> <%=r.trip_id?"เที่ยว #"+r.trip_id:""%> <%=r.reason%>
+<% if(r.wallet_id){ %> · <%=wallets.find(w=>w.id===r.wallet_id)?.name%><% } %></p>
+<% if(quick){ %><p>คนบันทึกและยืนยัน <%=r.creator||r.created_by%></p><% }else{ %><p>ผู้บันทึก <%=r.creator||r.created_by%> · ผู้ตรวจ <%=r.verifier||r.verified_by||'–'%> · ผู้อนุมัติ <%=r.approver||r.approved_by||'–'%></p>
+<% if(r.paid_on){ %><p>จ่ายจริง <%=r.paid_on%> โดย #<%=r.paid_by%> · เลขอ้างอิง <%=r.payment_ref%></p><% } %>
+<% } %><% doc(r.document_id);doc(r.payment_document,'หลักฐานจ่าย'); if(r.ledger_id){ %> · <a href="/accounting/history?entry=<%=r.ledger_id%>">สมุดบัญชี #<%=r.ledger_id%></a><% } %>
+<% if(manager && review && r.state==='RECORDED' && !r.ledger_id){ form('void',r.id);reason();end('ถอนข้อมูลก่อนปิดยอด',true); }
+if(writer && r.kind==='FUND' && r.state==='PENDING' && r.created_by!==uid){form('verify',r.id); %><label><input type="checkbox" required> ตรวจเงินเข้ากับบัญชีจริงแล้ว</label><% end('ยืนยันการตรวจ'); }
+if(manager && r.created_by!==uid && ['VERIFIED','PENDING'].includes(r.state)){
+if(r.kind!=='FUND'||(r.state==='VERIFIED'&&r.verified_by!==uid)){form('approve',r.id);end('อนุมัติ #'+r.id);}
+form('reject',r.id);reason();end('ไม่อนุมัติ',true);}
+if(writer && r.state==='APPROVED' && ['SPEND','SETTLE'].includes(r.kind)){form('pay',r.id);wallet();date();ref();proof();end('ยืนยันจ่ายเงินจริง');} %>
+</details><% } %></section>
+<section id="audit"><h2>ประวัติการทำรายการ</h2>
+<% for(const e of v.events){ const info=JSON.parse(e.details); %>
+<p><%=new Date(e.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})%> · <%=actions[e.action]%> <%=e.record_id?'#'+e.record_id:''%> · <%=e.actor||e.actor_id%> · <%=info.reason||info.created?.reason||info.starts||info.name||''%>
+<% if(info.before){ %>เดิม <%=fmt(info.before.value)%> <%=labels[info.before.settlement]%><% } %></p>
+<% } %></section>
+<% } %></div><script defer src="/js/capital-tabs.js"></script>

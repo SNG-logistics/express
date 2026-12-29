@@ -1,3 +1,5 @@
+import { protectReset } from '../services/capitalGuard.js';
+import { lastClose } from '../services/accountingDays.js';
 import pool from '../config/db.js';
 import { listAllProhibitedItems, invalidateProhibitedItemsCache } from '../services/prohibitedItemsService.js';
 import { listAllTestimonials, invalidateTestimonialsCache } from '../services/testimonialsService.js';
@@ -36,12 +38,20 @@ export async function createRate(req, res) {
     try {
         const values = {
             name: String(name || '').trim(),
-            maxWeight: Number(max_weight),
+            maxWeight: Number(max_weight ?? 0),
             maxDimension: Number(max_dimension || 0),
-            price: Number(price),
+            price: Number(price ?? 0),
             pricePerKg: Number(price_per_kg || 0),
         };
-        if (!values.name || !Number.isFinite(values.maxWeight) || values.maxWeight <= 0 ||
+        if (!String(price ?? '').trim() && !(values.pricePerKg > 0)) {
+            req.session.flash = { type: 'error', message: 'กรุณากรอกราคาเริ่มต้น หรือระบุราคาต่อกิโลกรัมมากกว่า 0 บาท' };
+            return res.redirect('/settings/member#rates');
+        }
+        if (values.maxWeight === 0 && !(values.pricePerKg >= 0.01)) {
+            req.session.flash = { type: 'error', message: 'เรทไม่จำกัดน้ำหนักต้องระบุราคาต่อกิโลกรัมอย่างน้อย 0.01 บาท' };
+            return res.redirect('/settings/member#rates');
+        }
+        if (!values.name || !Number.isFinite(values.maxWeight) || values.maxWeight < 0 ||
             !Number.isFinite(values.maxDimension) || values.maxDimension < 0 ||
             !Number.isFinite(values.price) || values.price < 0 ||
             !Number.isFinite(values.pricePerKg) || values.pricePerKg < 0) {
@@ -63,9 +73,12 @@ export async function createRate(req, res) {
 
 export async function deleteRate(req, res) {
     const { id } = req.params;
+    if (!/^[1-9]\d*$/.test(id)) return res.sendStatus(400);
     try {
-        await pool.query('UPDATE shipping_rates SET active=0 WHERE id = ?', [id]);
-        req.session.flash = { type: 'success', message: 'ลบเรทราคาเรียบร้อยแล้ว' };
+        const [result] = await pool.query('UPDATE shipping_rates SET active=0 WHERE id = ? AND active=1', [id]);
+        req.session.flash = result.affectedRows
+          ? { type: 'success', message: 'นำเรทออกจากรายการแล้ว ประวัติออเดอร์เดิมยังอยู่' }
+          : { type: 'error', message: 'ไม่พบเรทนี้ หรือเรทถูกปิดไปแล้ว' };
         res.redirect('/settings/member#rates');
     } catch (err) {
         console.error(err);
@@ -128,7 +141,24 @@ export async function getLatestRate(req, res) {
 
 // ─── Danger Zone (Clear Test Data) ────────────────────────────────────────────
 
+export async function clearExpenseRecords(conn) {
+    if ((await conn.query('SELECT id FROM ledger_entries LIMIT 1'))[0].length) throw new RangeError('ไม่อนุญาตให้ลบรายจ่าย');
+    await conn.beginTransaction();
+    try {
+        await conn.query('SELECT id FROM account_wallets ORDER BY id FOR UPDATE');
+        await protectReset(conn);
+        if (await lastClose(conn)) throw new RangeError('ไม่สามารถล้างรายจ่ายเมื่อมีการปิดยอดแล้ว');
+        await conn.query("DELETE FROM ledger_entries WHERE entry_type = 'EXPENSE'");
+        await conn.query('DELETE FROM expenses');
+        await conn.commit();
+    } catch (err) {
+        await conn.rollback();
+        throw err;
+    }
+}
+
 export async function clearTestData(req, res) {
+    let conn;
     const { admin_password, clear_orders, clear_trips, clear_payments, clear_expenses, clear_crm } = req.body;
     const userId = req.session.user?.id;
 
@@ -156,8 +186,15 @@ export async function clearTestData(req, res) {
             return res.redirect('/settings/rates');
         }
 
+        conn = await pool.getConnection();
+        if([clear_trips,clear_orders,clear_expenses,clear_payments].includes('1'))
+            throw new RangeError('ไม่อนุญาตให้ล้างข้อมูลการเงินหรือรายการที่เกี่ยวข้อง');
         // Disable foreign keys to safely truncate
-        await pool.query('SET FOREIGN_KEY_CHECKS = 0');
+        if ([clear_trips,clear_orders,clear_expenses].includes('1')) await protectReset(conn);
+        if ([clear_trips,clear_orders,clear_expenses].includes('1') && await lastClose(conn)) {
+            throw new RangeError('ไม่สามารถล้างข้อมูลที่เกี่ยวข้องกับยอดที่ปิดแล้ว');
+        }
+        await conn.query('SET FOREIGN_KEY_CHECKS = 0');
 
         const clearedItems = [];
 
@@ -173,7 +210,7 @@ export async function clearTestData(req, res) {
             ];
             for (const table of crmTables) {
                 try {
-                    await pool.query(`TRUNCATE TABLE ${table}`);
+                    await conn.query(`TRUNCATE TABLE ${table}`);
                 } catch (e) {
                     console.warn(`Warning: Could not truncate CRM table ${table}`, e.message);
                 }
@@ -191,7 +228,7 @@ export async function clearTestData(req, res) {
             ];
             for (const table of paymentTables) {
                 try {
-                    await pool.query(`TRUNCATE TABLE ${table}`);
+                    await conn.query(`TRUNCATE TABLE ${table}`);
                 } catch (e) {
                     console.warn(`Warning: Could not truncate payment table ${table}`, e.message);
                 }
@@ -201,23 +238,20 @@ export async function clearTestData(req, res) {
 
         // 3. Clear Expenses
         if (clear_expenses === '1') {
-            try {
-                await pool.query('TRUNCATE TABLE expenses');
-            } catch (e) {
-                console.warn('Warning: Could not truncate expenses', e.message);
-            }
+            await clearExpenseRecords(conn);
             clearedItems.push('ยอดเงินรายจ่าย');
         }
 
         // 4. Clear Trips
         if (clear_trips === '1') {
+            await conn.query('UPDATE ledger_entries SET trip_id = NULL WHERE trip_id IS NOT NULL');
             const tripTables = [
                 'trips',
                 'trip_orders'
             ];
             for (const table of tripTables) {
                 try {
-                    await pool.query(`TRUNCATE TABLE ${table}`);
+                    await conn.query(`TRUNCATE TABLE ${table}`);
                 } catch (e) {
                     console.warn(`Warning: Could not truncate trip table ${table}`, e.message);
                 }
@@ -225,7 +259,7 @@ export async function clearTestData(req, res) {
             // If orders are NOT cleared, update order's trip_id reference to NULL
             if (clear_orders !== '1') {
                 try {
-                    await pool.query('UPDATE orders SET trip_id = NULL');
+                    await conn.query('UPDATE orders SET trip_id = NULL');
                 } catch (e) {
                     console.warn('Warning: Could not clear trip_id in orders', e.message);
                 }
@@ -233,14 +267,14 @@ export async function clearTestData(req, res) {
             // If expenses are NOT cleared, update expense's trip_id reference to NULL
             if (clear_expenses !== '1') {
                 try {
-                    await pool.query('UPDATE expenses SET trip_id = NULL');
+                    await conn.query('UPDATE expenses SET trip_id = NULL');
                 } catch (e) {
                     console.warn('Warning: Could not clear trip_id in expenses', e.message);
                 }
             }
             // Reset space bookings' trip_id references to NULL
             try {
-                await pool.query('UPDATE space_bookings SET trip_id = NULL');
+                await conn.query('UPDATE space_bookings SET trip_id = NULL');
             } catch (e) {
                 console.warn('Warning: Could not clear trip_id in space_bookings', e.message);
             }
@@ -250,6 +284,7 @@ export async function clearTestData(req, res) {
 
         // 5. Clear Orders
         if (clear_orders === '1') {
+            await conn.query('UPDATE ledger_entries SET order_id = NULL WHERE order_id IS NOT NULL');
             const orderTables = [
                 'orders',
                 'order_status_logs',
@@ -262,19 +297,19 @@ export async function clearTestData(req, res) {
             ];
             for (const table of orderTables) {
                 try {
-                    await pool.query(`TRUNCATE TABLE ${table}`);
+                    await conn.query(`TRUNCATE TABLE ${table}`);
                 } catch (e) {
                     console.warn(`Warning: Could not truncate order table ${table}`, e.message);
                 }
             }
             // Clean up order references in other tables
             try {
-                await pool.query('UPDATE partner_quotations SET order_id = NULL');
+                await conn.query('UPDATE partner_quotations SET order_id = NULL');
             } catch (e) {
                 console.warn('Warning: Could not clear order_id in partner_quotations', e.message);
             }
             try {
-                await pool.query('UPDATE crm_cases SET related_order_id = NULL');
+                await conn.query('UPDATE crm_cases SET related_order_id = NULL');
             } catch (e) {
                 console.warn('Warning: Could not clear related_order_id in crm_cases', e.message);
             }
@@ -282,8 +317,7 @@ export async function clearTestData(req, res) {
             clearedItems.push('ข้อมูลออเดอร์');
         }
 
-        // Re-enable foreign keys
-        await pool.query('SET FOREIGN_KEY_CHECKS = 1');
+
 
         let msg = 'ล้างข้อมูลการทดสอบที่เลือกสำเร็จ: ' + clearedItems.join(', ');
         if (clear_orders === '1' && clear_payments !== '1') {
@@ -295,11 +329,18 @@ export async function clearTestData(req, res) {
 
     } catch (err) {
         console.error('Clear Test Data Error:', err);
-        // Ensure foreign key checks are re-enabled even on error
-        await pool.query('SET FOREIGN_KEY_CHECKS = 1').catch(console.error);
         
         req.session.flash = { type: 'error', message: 'เกิดข้อผิดพลาดในการล้างข้อมูล: ' + err.message };
         res.redirect('/settings/rates');
+    } finally {
+        if (conn) {
+            try {
+                await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+                conn.release();
+            } catch {
+                conn.destroy();
+            }
+        }
     }
 }
 

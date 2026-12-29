@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS accounting_period_events (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ action ENUM('CLOSE','REOPEN') NOT NULL,
+ business_date DATE NOT NULL,
+ actor_id BIGINT UNSIGNED NOT NULL,
+ reason VARCHAR(500) NOT NULL,
+ saved_record LONGTEXT NOT NULL,
+ recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ KEY period_date (business_date,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

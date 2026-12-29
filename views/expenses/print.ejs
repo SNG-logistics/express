@@ -393,16 +393,13 @@
           · ยอดรวม LAK: ₭<%= (summary.grand_total_lak || 0).toLocaleString('th-TH') %><br>
           · ยอดรวม USD: $<%= (summary.grand_total_usd || 0).toLocaleString('en-US', {minimumFractionDigits:2}) %><br>
           <span style="font-size: 7.5pt; color: #64748b; display: block; margin-top: 5px;">
-            * อัตราแลกเปลี่ยนอ้างอิง: 1 THB = <%= rates.thb_lak.toLocaleString() %> LAK | 1 USD = <%= rates.usd_thb %> THB
+            * ใช้อัตราตามวันที่จ่าย หากไม่มีใช้ค่าประมาณ 580 LAK/THB และ 36 THB/USD
           </span>
         </div>
         <div class="totals-list">
           <div style="font-size: 8pt; font-weight: bold; color: #475569; text-transform: uppercase; margin-bottom: 2px;">คำนวณสุทธิรวมสำหรับเสนอผู้บริหาร</div>
           <% 
-            const rateThbLak = Number(rates.thb_lak) || 580;
-            const rateUsdThb = Number(rates.usd_thb) || 36;
-            const totalInThb = Number(summary.grand_total_thb || 0) + (Number(summary.grand_total_lak || 0) / rateThbLak) + (Number(summary.grand_total_usd || 0) * rateUsdThb);
-            const totalInLak = Number(summary.grand_total_lak || 0) + (Number(summary.grand_total_thb || 0) * rateThbLak) + (Number(summary.grand_total_usd || 0) * rateUsdThb * rateThbLak);
+            const {thb:totalInThb,lak:totalInLak} = converted;
           %>
           <div class="total-item net-thb">ยอดรวมสุทธิ THB: <span>฿<%= totalInThb.toLocaleString('th-TH', {minimumFractionDigits:2}) %></span></div>
           <div class="total-item net-lak">ยอดรวมสุทธิ LAK: <span>₭<%= totalInLak.toLocaleString('th-TH') %></span></div>

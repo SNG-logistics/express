@@ -51,6 +51,20 @@
 %>
 
 <div class="space-y-5">
+  <%if(locals.pilotError){%><p class="text-amber-400">ตรวจรายได้ไม่สำเร็จ · <%=pilotError%></p><%}%>
+  <%if(locals.pilotControl && can.viewRevenue){const pc=pilotControl;%>
+  <div class="flex flex-wrap items-center gap-4 rounded-xl border border-cyan-700 p-4">
+    <strong>Revenue Auto Pilot · <%=pc.enabled?'ON':'OFF'%></strong>
+    <span class="text-sm">ตรวจล่าสุด <%=pc.last_check||'—'%> · ทุก 5 นาที</span>
+    <%if(['owner','admin','manager'].includes(locals.userRole)){%>
+    <form method="post" action="/accounting/v2/pilot/switch">
+      <input type="hidden" name="_csrf" value="<%=csrfToken%>">
+      <input type="hidden" name="requestId" value="<%=pc.requestId%>">
+      <input type="hidden" name="version" value="<%=pc.version%>">
+      <button class="rounded-lg px-4 py-2 bg-cyan-700 text-white" name="enabled" value="<%=pc.enabled?0:1%>"><%=pc.enabled?'ปิด':'เปิด'%> Auto Pilot</button>
+    </form><%}%>
+    <a class="text-cyan-400" href="/accounting/v2/trips?preview=1#preview">ตรวจสอบและสร้างย้อนหลัง</a>
+  </div><%}%>
 
   <%# ── Page Header ─────────────────────────────────────────────────────────── %>
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -61,6 +75,7 @@
         · เสร็จแล้ว: <span class="text-emerald-400 font-semibold"><%= completedTrips.length %></span>
       </p>
     </div>
+    <% if (can.viewFinancials) { %><a class="text-amber-400 font-bold px-3 py-2" href="/accounting/trip-funds">เงินวิ่งรถ ↗</a><% } %>
     <% if (can.createTrip) { %>
     <a href="/trips/new" class="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-sm font-semibold rounded-xl hover:shadow-lg hover:shadow-cyan-500/25 transition-all">
       <i class="fa-solid fa-plus"></i> สร้างรอบรถ
@@ -146,6 +161,7 @@
         <div class="flex-1 min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-mono font-bold text-white text-sm"><%= t.trip_no %></span>
+            <% if(locals.pilotControl && can.viewRevenue){%><a class="text-xs text-cyan-400" href="/accounting/v2/trips?trip_id=<%=t.id%>">ดูยอดรอบรถ</a><%}%>
             <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border <%= sc.cls %>">
               <span class="w-1.5 h-1.5 rounded-full flex-shrink-0 <%= sc.dot %>"></span>
               <%= lbl %>
@@ -177,11 +193,18 @@
             <% if (t.total_weight > 0) { %>
             <span><i class="fa-solid fa-weight-hanging mr-1 text-slate-600"></i><%= weightFmt %> กก.</span>
             <% } %>
+            <% if(can.viewRevenue && Number(t.freight_lak)>0){%><span class="text-emerald-500"><%=Number(t.freight_lak).toLocaleString()%> LAK</span><%}%>
             <% if (can.viewRevenue && t.total_freight > 0) { %>
             <span class="text-emerald-500">฿<%= freightFmt %></span>
             <% } %>
           </div>
 
+          <% if(can.viewRevenue && t.revenue)for(const [unit,g] of Object.entries(t.revenue)){%>
+          <div class="mt-2 text-xs text-slate-300 flex flex-wrap gap-3">
+            <b><%=unit%></b><span>รายได้ <%=pilotMoney(g.billed)%></span><span>รับจริง <%=pilotMoney(g.income)%></span>
+            <span class="text-amber-400">ค้างรับ <%=pilotMoney(g.due)%></span>
+            <span>รายจ่าย <%=pilotMoney(g.cost)%></span><span>กำไร <%=pilotMoney(g.billed-g.cost)%></span>
+          </div><%}%>
           <%# Capacity bar (only if max_weight set) %>
           <% if (pct !== null) { %>
           <div class="flex items-center gap-2 mt-2">

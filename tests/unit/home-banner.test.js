@@ -7,7 +7,7 @@ import { companyPhone, companyEmail, telHref } from '../../src/utils/companyCont
 const HOME = readFileSync(new URL('../../views/customer/home.ejs', import.meta.url), 'utf8');
 const CSS = readFileSync(new URL('../../public/css/portal.css', import.meta.url), 'utf8');
 const ROUTES = readFileSync(new URL('../../src/routes/onlineProducts.js', import.meta.url), 'utf8');
-const APP = readFileSync(new URL('../../src/app.js', import.meta.url), 'utf8');
+const APP = readFileSync(new URL('../../src/middleware/portalHosts.js', import.meta.url), 'utf8');
 const SETTINGS_ROUTES = readFileSync(new URL('../../src/routes/settings.js', import.meta.url), 'utf8');
 const SETTINGS_CONTROLLER = readFileSync(new URL('../../src/controllers/settingsController.js', import.meta.url), 'utf8');
 const PANEL = readFileSync(new URL('../../views/settings/_panel_banner.ejs', import.meta.url), 'utf8');

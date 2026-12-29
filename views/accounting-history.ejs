@@ -1,0 +1,33 @@
+<link rel="stylesheet" href="/css/accounting-records.css">
+<% const actions={CREATE:'บันทึกใหม่',EDIT:'แก้ไข',CANCEL:'ยกเลิก'};
+const labels={INCOME:'รับ',EXPENSE:'จ่าย',TRANSFER_IN:'รับโอน',TRANSFER_OUT:'โอนออก'}; %>
+<div class="records">
+  <nav><a href="/accounting">← สมุดบัญชี</a> · <a href="/accounting/history">ดูทั้งหมด</a></nav>
+  <h1>ประวัติรายการบัญชี</h1>
+  <form method="get" action="/accounting/history">
+    <label>เลขรายการ<input name="entry" type="number" min="1" value="<%=entry%>"></label>
+    <button>ค้นหา</button>
+  </form>
+  <% if(!events.length){ %><section>ไม่พบประวัติ ระบบเริ่มเก็บประวัติตั้งแต่เปิดใช้ฟังก์ชันนี้</section><% } %>
+  <% for(const e of events){ %>
+    <section>
+      <h2><%=actions[e.action]%> <a href="/accounting/history?entry=<%=e.ledger_id%>">#<%=e.ledger_id%></a></h2>
+      <small><%=new Date(e.recorded_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})%> · <%=e.actor||'ผู้ใช้'%> (#<%=e.actor_id%>)</small>
+      <% if(e.linked_proof){ %><a href="/accounting/file/<%=e.linked_proof%>">สลิปล่าสุด #<%=e.linked_proof%></a><% } %><% if(e.reason){ %><p>เหตุผล · <%=e.reason%></p><% } %>
+      <div class="fields">
+        <% for(const [label,r] of [['ก่อน',e.before],['หลัง',e.after]]){ if(!r) continue; %>
+          <article><b><%=label%> · <%=labels[r.entry_type]%> <%=r.amount%> <%=r.currency%></b>
+            <p><%=r.entry_date%> · <%=r.title%></p>
+            <p><%=categories[r.category] || r.category%> · กระเป๋า #<%=r.wallet_id%></p>
+            <small>เที่ยว #<%=r.trip_id||'–'%> · งาน #<%=r.order_id||'–'%> · คู่ค้า <%=r.counterparty||'–'%></small>
+            <p><%=r.description%></p><% if(r.proof_id){ %><a href="/accounting/file/<%=r.proof_id%>">หลักฐาน #<%=r.proof_id%></a><% } %>
+            <% if(r.transfer_group_id){ %><small>คู่โอน <%=r.transfer_group_id%></small><% } %>
+            <% if(/^\/uploads\/expenses\/[\w.-]+$/.test(r.receipt_image)){ %><a href="<%=r.receipt_image%>" target="_blank" rel="noopener">ดูหลักฐาน</a><% } %>
+          </article>
+        <% } %>
+      </div>
+    </section>
+  <% } %>
+  <% if(page>1){ %><a href="?entry=<%=entry%>&page=<%=page-1%>">← ก่อนหน้า</a><% } %>
+  <% if(more){ %><a href="?entry=<%=entry%>&page=<%=page+1%>">ถัดไป →</a><% } %>
+</div>

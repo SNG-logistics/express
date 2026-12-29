@@ -1,0 +1,11 @@
+.records{max-width:920px;margin:auto;color:#e2e8f0;overflow-wrap:anywhere}
+.records h1{font-size:26px;font-weight:750;margin:18px 0}
+.records h2{font-size:19px;font-weight:bold;margin-bottom:8px}
+.records a,.records b{color:#5eead4}
+.records small,.records label{color:#b9c9df}
+.records form,.records section{background:#101d31;border:1px solid #293953;border-radius:16px;padding:20px;margin:14px 0}
+.records .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
+.records label,.records article{display:block;margin-top:12px;min-width:0}
+.records input:not([type=checkbox],[type=hidden]),.records select,.records textarea,.records article{width:100%;display:block;padding:10px;margin-top:6px;background:#091427;color:white;border-radius:9px;border:1px solid #354762;color-scheme:dark}
+.records button{margin-top:16px;padding:10px 18px;font-weight:bold;border-radius:10px;background:#5eead4;color:#042f2e}
+.records button.cancel{background:#fecdd3;color:#881337}

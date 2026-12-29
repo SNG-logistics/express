@@ -551,22 +551,38 @@ export async function processResetPassword(req, res) {
   }
 }
 
-/** Load the orders visible to a member through their verified account phone. */
-async function findMemberOrders(phone, limit = 50) {
+// One ownership rule for profile, history and sticker. Prefer the explicit
+// link. Never guess between customers sharing a number or reuse another link.
+const memberOwnsOrder = `EXISTS (
+  SELECT 1 FROM customer_accounts ca
+  WHERE ca.id = ? AND ca.status = 'active' AND ca.phone_verified_at IS NOT NULL
+    AND ca.phone <> '' AND COALESCE(ca.legacy_customer_id, (
+      SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id) END FROM customers c
+      WHERE c.active = 1 AND COALESCE(NULLIF(c.phone_normalized,''),c.phone) = ca.phone
+    )) IN (o.sender_id,o.receiver_id)
+    AND (ca.legacy_customer_id IS NOT NULL OR NOT EXISTS (
+      SELECT 1 FROM customer_accounts other_account
+      JOIN customers linked ON linked.id=other_account.legacy_customer_id
+      WHERE other_account.id<>ca.id AND linked.active=1
+        AND COALESCE(NULLIF(linked.phone_normalized,''),linked.phone)=ca.phone
+    ))
+)`;
+
+async function findMemberOrders(accountId, limit = 50) {
   // `limit` is selected by server code only. Keeping the two supported values
   // explicit avoids placing an arbitrary value in the SQL string.
   const rowLimit = limit === 1 ? 1 : 50;
   const [orders] = await pool.query(
-    `SELECT o.id, o.job_no, o.direction, o.status, o.declared_weight, o.cod_amount,
+    `SELECT o.id, o.job_no, o.direction, o.status, o.declared_weight, o.cod_amount, o.price_amount, o.payment_method,
             o.created_at, o.updated_at, o.delivered_at,
             s.name AS sender_name, r.name AS receiver_name, r.city AS receiver_city
      FROM orders o
      LEFT JOIN customers s ON s.id = o.sender_id
      LEFT JOIN customers r ON r.id = o.receiver_id
-     WHERE s.phone_normalized = ? OR r.phone_normalized = ? OR s.phone = ? OR r.phone = ?
+     WHERE ${memberOwnsOrder}
      ORDER BY o.created_at DESC, o.id DESC
      LIMIT ${rowLimit}`,
-    [phone, phone, phone, phone]
+    [accountId]
   );
   return orders.map(order => ({ ...order, status: resolveStatus(order.status) }));
 }
@@ -592,7 +608,7 @@ export async function profile(req, res) {
       [customer.id]
     ),
     getUnredeemedRewards(customer.id),
-    findMemberOrders(customer.phone, 1),
+    findMemberOrders(customer.id, 1),
   ]);
 
   let account = customer;
@@ -634,10 +650,8 @@ export async function profile(req, res) {
  */
 export async function myOrders(req, res) {
   const customer = req.session.customer;
-  const phone = customer.phone;
-
   try {
-    const orders = await findMemberOrders(phone);
+    const orders = await findMemberOrders(customer.id);
 
     res.render('customer/member/orders', {
       layout: 'customer/layout',
@@ -658,7 +672,7 @@ export async function myOrders(req, res) {
  * GET /member/orders/:jobNo/sticker
  * A member's own order's shipping label ("ใบบิล") — reuses the exact same
  * views/orders/sticker.ejs template staff use, scoped to orders where this
- * customer is the sender OR receiver by phone match (same rule as myOrders()).
+ * customer is the sender OR receiver under the same rule as myOrders().
  * The ownership check lives in the SQL WHERE clause itself, so it is
  * structurally impossible to return someone else's order. Both "job_no
  * doesn't exist" and "exists but isn't yours" render the identical 404 so
@@ -666,7 +680,6 @@ export async function myOrders(req, res) {
  */
 export async function myOrderSticker(req, res) {
   const customer = req.session.customer;
-  const phone = customer.phone;
   const jobNo = (req.params.jobNo || '').trim().toUpperCase();
 
   const renderNotFound = () =>
@@ -689,9 +702,9 @@ export async function myOrderSticker(req, res) {
        LEFT JOIN customers r ON o.receiver_id = r.id
        LEFT JOIN trips t     ON o.trip_id    = t.id
        WHERE o.job_no = ?
-         AND (s.phone_normalized = ? OR r.phone_normalized = ? OR s.phone = ? OR r.phone = ?)
+         AND ${memberOwnsOrder}
        LIMIT 1`,
-      [jobNo, phone, phone, phone, phone]
+      [jobNo, customer.id]
     );
 
     if (!order) return renderNotFound();

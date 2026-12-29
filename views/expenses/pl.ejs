@@ -4,9 +4,10 @@
   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
     <div>
       <h1 class="text-3xl font-black text-white flex items-center gap-3">
-        <i class="fa-solid fa-chart-line text-amber-400"></i> รายงานกำไร-ขาดทุน (P&L Report)
+        <i class="fa-solid fa-chart-line text-amber-400"></i> ได้กำไรหรือขาดทุน
       </h1>
-      <p class="text-slate-400 mt-1">สรุปภาพรวมรายรับ (จากค่าขนส่ง) เปรียบเทียบกับรายจ่ายแยกตามหมวดหมู่</p>
+      <p class="text-slate-400 mt-1">ใช้ค่าส่งตามวันเปิดออเดอร์ ลบเงินที่จ่ายรวมค่าซื้อของเข้าบริษัท ยอดนี้อาจต่างจากเงินสดที่เหลือ</p>
+      <a class="text-amber-400" href="/accounting?report=profit">ดูกำไรแต่ละเที่ยว ↗</a>
     </div>
     <div class="flex items-center gap-3">
       <!-- Currency Switcher -->
@@ -35,7 +36,7 @@
       </div>
       <div class="relative z-10 space-y-2">
         <h3 class="text-xs font-bold text-amber-400/80 uppercase tracking-wider flex items-center gap-2">
-          <span class="w-2 h-2 bg-amber-400 rounded-full"></span>รายรับรวม (Revenue)
+          <span class="w-2 h-2 bg-amber-400 rounded-full"></span>ค่าส่งทั้งหมด
         </h3>
         <div>
           <div x-show="displayCurrency === 'THB'" class="text-2xl font-black text-white tabular-nums">
@@ -56,7 +57,7 @@
       </div>
       <div class="relative z-10 space-y-2">
         <h3 class="text-xs font-bold text-red-400/80 uppercase tracking-wider flex items-center gap-2">
-          <span class="w-2 h-2 bg-red-400 rounded-full"></span>รายจ่ายรวม (Costs)
+          <span class="w-2 h-2 bg-red-400 rounded-full"></span>จ่ายไปทั้งหมด
         </h3>
         <div>
           <div x-show="displayCurrency === 'THB'" class="text-2xl font-black text-white tabular-nums">
@@ -77,13 +78,13 @@
       </div>
       <div class="relative z-10 space-y-2">
         <h3 class="text-xs font-bold <%= summary.netProfitThb >= 0 ? 'text-emerald-400/80' : 'text-rose-400/80' %> uppercase tracking-wider flex items-center gap-2">
-          <span class="w-2 h-2 <%= summary.netProfitThb >= 0 ? 'bg-emerald-400' : 'bg-rose-400' %> rounded-full"></span>กำไร/ขาดทุนสุทธิ (Net P&L)
+          <span class="w-2 h-2 <%= summary.netProfitThb >= 0 ? 'bg-emerald-400' : 'bg-rose-400' %> rounded-full"></span>กำไร / ขาดทุน
         </h3>
         <div>
           <div x-show="displayCurrency === 'THB'" class="text-2xl font-black <%= summary.netProfitThb >= 0 ? 'text-emerald-400' : 'text-rose-400' %> tabular-nums">
             ฿ <%= (Number(summary.netProfitThb) || 0).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) %>
           </div>
-          <div x-show="displayCurrency === 'LAK'" class="text-2xl font-black <%= summary.netProfitThb >= 0 ? 'text-emerald-400' : 'text-rose-400' %> tabular-nums">
+          <div x-show="displayCurrency === 'LAK'" class="text-2xl font-black <%= summary.netProfitLak >= 0 ? 'text-emerald-400' : 'text-rose-400' %> tabular-nums">
             ₭ <%= (Number(summary.netProfitLak) || 0).toLocaleString('th-TH', {maximumFractionDigits: 0}) %>
           </div>
         </div>
@@ -98,14 +99,15 @@
       </div>
       <div class="relative z-10 space-y-2">
         <h3 class="text-xs font-bold text-blue-400/80 uppercase tracking-wider flex items-center gap-2">
-          <span class="w-2 h-2 bg-blue-400 rounded-full"></span>อัตรากำไรสุทธิ (Profit Margin)
+          <span class="w-2 h-2 bg-blue-400 rounded-full"></span>กำไรกี่เปอร์เซ็นต์
         </h3>
         <div>
           <div class="text-2xl font-black text-white tabular-nums">
-            <%= (Number(summary.marginPct) || 0).toFixed(2) %>%
+            <span x-show="displayCurrency === 'THB'"><%- include("margin", {revenue:summary.revenueThb, profit:summary.netProfitThb, digits:2}) %></span>
+<span x-show="displayCurrency === 'LAK'"><%- include("margin", {revenue:summary.revenueLak, profit:summary.netProfitLak, digits:2}) %></span>
           </div>
         </div>
-        <p class="text-[11px] text-slate-400">เปอร์เซ็นต์กำไรสุทธิเทียบกับรายรับ</p>
+        <p class="text-[11px] text-slate-400">กำไรสุทธิ ÷ รายรับ · — เมื่อไม่มีรายรับ</p>
       </div>
     </div>
   </div>
@@ -200,7 +202,7 @@
         <i class="fa-solid fa-table text-slate-400"></i> ตารางวิเคราะห์รายรับ-รายจ่าย รายละเอียด
       </h3>
       <span class="text-xs text-slate-400">
-        อัตราแลกเปลี่ยน: 1 THB = <%= rates.thb_lak.toLocaleString() %> LAK &nbsp;|&nbsp; 1 USD = <%= rates.usd_thb %> THB
+        แปลงตามวันที่สร้างงานและวันที่จ่าย หากไม่มีอัตราย้อนหลัง ใช้ค่าประมาณ 580 LAK/THB และ 36 THB/USD
       </span>
     </div>
     
@@ -280,14 +282,15 @@
                 </td>
 
                 <!-- Net Profit (A - B) -->
-                <td class="p-4 text-right font-mono font-bold <%= item.netProfitThb >= 0 ? 'text-emerald-400' : 'text-rose-400' %>">
+                <td class="p-4 text-right font-mono font-bold" :class="(displayCurrency === 'THB' ? <%= item.netProfitThb %> : <%= item.netProfitLak %>) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
                   <span x-show="displayCurrency === 'THB'"><%= item.netProfitThb >= 0 ? '+' : '' %>฿<%= Number(item.netProfitThb).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) %></span>
                   <span x-show="displayCurrency === 'LAK'"><%= item.netProfitLak >= 0 ? '+' : '' %>₭<%= Number(item.netProfitLak).toLocaleString('th-TH', {maximumFractionDigits: 0}) %></span>
                 </td>
 
                 <!-- Margin % -->
-                <td class="p-4 text-right font-bold <%= item.netProfitThb >= 0 ? 'text-emerald-400' : 'text-rose-400' %>">
-                  <%= Number(item.marginPct).toFixed(1) %>%
+                <td class="p-4 text-right font-bold" :class="(displayCurrency === 'THB' ? <%= item.netProfitThb %> : <%= item.netProfitLak %>) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
+                  <span x-show="displayCurrency === 'THB'"><%- include("margin", {revenue:item.revenueThb, profit:item.netProfitThb, digits:1}) %></span>
+<span x-show="displayCurrency === 'LAK'"><%- include("margin", {revenue:item.revenueLak, profit:item.netProfitLak, digits:1}) %></span>
                 </td>
               </tr>
             <% }) %>
@@ -325,13 +328,14 @@
               <span x-show="displayCurrency === 'LAK'">₭<%= Number(summary.totalCostLak).toLocaleString('th-TH', {maximumFractionDigits: 0}) %></span>
             </td>
 
-            <td class="p-4 text-right font-mono <%= summary.netProfitThb >= 0 ? 'text-emerald-400' : 'text-rose-400' %>">
+            <td class="p-4 text-right font-mono" :class="(displayCurrency === 'THB' ? <%= summary.netProfitThb %> : <%= summary.netProfitLak %>) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
               <span x-show="displayCurrency === 'THB'">฿<%= Number(summary.netProfitThb).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) %></span>
               <span x-show="displayCurrency === 'LAK'">₭<%= Number(summary.netProfitLak).toLocaleString('th-TH', {maximumFractionDigits: 0}) %></span>
             </td>
 
-            <td class="p-4 text-right <%= summary.netProfitThb >= 0 ? 'text-emerald-400' : 'text-rose-400' %>">
-              <%= Number(summary.marginPct).toFixed(1) %>%
+            <td class="p-4 text-right" :class="(displayCurrency === 'THB' ? <%= summary.netProfitThb %> : <%= summary.netProfitLak %>) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
+              <span x-show="displayCurrency === 'THB'"><%- include("margin", {revenue:summary.revenueThb, profit:summary.netProfitThb, digits:1}) %></span>
+<span x-show="displayCurrency === 'LAK'"><%- include("margin", {revenue:summary.revenueLak, profit:summary.netProfitLak, digits:1}) %></span>
             </td>
           </tr>
         </tfoot>

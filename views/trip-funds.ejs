@@ -1,0 +1,62 @@
+<%
+const fmt = n => n.toLocaleString('en-US');
+const visible = rows.filter(r => period==='all' || r.legacy===(period==='old'));
+const legacyFund = rows.find(r => r.id === 101);
+const shortDay = day => day.split('-').reverse().join('/');
+%>
+<style>
+.tripfund{max-width:1100px;margin:auto;color:#e7efff;line-height:1.65;font-variant-numeric:tabular-nums}
+.tripfund h1{font-size:28px;font-weight:800}.tripfund h2{font-size:19px;font-weight:700;margin-bottom:8px}
+.tripfund section,.tripfund article{background:#101c30;border:1px solid #31405a;padding:18px;border-radius:16px;margin:16px 0}
+.tripfund nav,.tripfund .nums{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.tripfund nav a{padding:10px 14px;background:#24354d;border-radius:12px}
+.tripfund nav a[aria-current=page]{background:#ffca36;color:#101828;font-weight:bold}
+.tripfund small,.tripfund p{display:block;color:#b5c6dc}.tripfund .warn{color:#ffd375}
+.tripfund article{flex:1 1 180px;margin:0;padding:14px;background:#172741}
+.tripfund strong{display:block;font-size:24px}.tripfund .neg{color:#ffa2ad}
+.tripfund .line{display:grid;grid-template-columns:1.5fr 1fr 1fr 1.3fr;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #293954}
+.tripfund .num{text-align:right}.tripfund .line span:last-child{text-align:right}
+@media(max-width:680px){.tripfund .line{grid-template-columns:1fr 1fr}.tripfund .num:nth-child(3){text-align:left}.tripfund section{padding:12px}.tripfund nav a{padding:8px 10px}}
+</style>
+<div class="tripfund">
+<small>การเงิน / ทะเบียนอ้างอิง · THB · ข้อมูลถึง 22 ธ.ค. 2026</small>
+<h1>เงินวิ่งรถ</h1><nav><a href="/accounting/overview#advance">เบิกเงินวิ่งรถ</a><a href="/accounting/overview#pay">ลงยอดที่จ่าย</a><a href="/accounting/overview#return">คืนเงินเหลือ</a></nav>
+<nav><% for(const [key,label] of [['new','เริ่ม 01/10/2026'],['old','รอบเดิม'],['all','ทั้งสองรอบ']]){ %>
+<a href="?period=<%=key%>" aria-current="<%=period===key?'page':'false'%>"><%=label%></a>
+<% } %></nav>
+<% if(period==='all'){ %>
+<section><h2>เงินสำรองตามทะเบียนทั้งสองรอบ · <%=fmt(legacyFund.amount + advances)%> บาท</h2>
+<p>รอบเดิม <%=fmt(legacyFund.amount)%> บาท + รอบใหม่ <%=fmt(advances)%> บาท</p>
+<p class="warn">E101 วันที่ 1 พ.ค. 2569 กับ E209 วันที่ 14 ธ.ค. 2569 เป็นคนละรายการ ยอดรวมนี้ยังไม่ยืนยันเงินสดคงเหลือ</p></section>
+<% } %>
+<p>ตารางนี้ใช้ดูยอดเก่า ยอดที่ลงใหม่ดูได้ที่หน้าเงินเข้าออก</p>
+<% if(period!=='new'){ %>
+<section><h2>รอบบริหารเดิม · มี.ค.–ก.ย. 2026</h2>
+<p>เดินรถต่อเนื่องถึง 30 ก.ย. รายละเอียดช่วง ก.ค.–ก.ย. ยังไม่ครบ</p>
+<div class="nums"><article>E101 · จ่ายเงินสำรองวิ่งรถ<strong><%=fmt(legacyFund.amount)%> บาท</strong>พี่เก่ง · 1 พ.ค. 2569<small><%=legacyFund.status%></small></article>
+<article>ค่าขนส่งที่แจ้งไว้<strong>140,000</strong>รอหลักฐานรับเงิน</article>
+<article>คงเหลือ ณ 30 ก.ย.<strong class="warn">ยังไม่ทราบ</strong>รอตรวจยอดส่งมอบ</article></div>
+<p>ตรวจยอดใช้จาก E101 ยอดคืน และเงินที่ตรวจนับได้แยกกัน ค่าขนส่งที่แจ้งยังไม่นำมาบวกกับรายได้ในระบบ</p>
+</section><% } %>
+<% if(period!=='old'){ %>
+<section><h2>ยอดตั้งต้น 01/10/2026 · 0.00 บาท</h2>
+<p>แยกยอดก่อน 1 ต.ค. ไว้ในรอบเดิม จำลองจากทะเบียน 11 รายการ สมมติว่าเงินสำรองเข้ากองทั้งหมดและจ่ายจากกองทุกเที่ยว ยังไม่รวมค่าส่งหรือเงินอื่นที่ไม่ทราบยอด</p>
+<div class="nums"><article>เงินสำรอง 3 รายการ<strong><%=fmt(advances)%></strong>รอตรวจแหล่งเงิน</article>
+<article>รายจ่าย 8 เที่ยว<strong><%=fmt(costs)%></strong>รอเทียบบิลย่อย</article>
+<article>ส่วนต่างจำลอง<strong class="warn"><%=fmt(advances-costs)%></strong>ยังยืนยันเงินสดไม่ได้</article></div>
+<p class="warn">ยอดจำลองต่ำสุด <%=fmt(low)%> บาท วันที่ <%=shortDay(lowDate)%> ตรวจเงินที่เข้าก่อนวันลงยอดและรายการที่มีผู้จ่ายแทน</p>
+</section><% } %>
+<section><h2>เทียบกับยอดที่ลงไว้</h2>
+<p>รหัส วันที่ สกุลเงิน และยอดตรงกัน <%=visible.filter(r=>r.matched).length%> จาก <%=visible.length%> รายการ</p>
+<small>ยอดด้านบนคำนวณจากทะเบียนอ้างอิง รวมรายการที่ยังไม่ตรงกับฐานข้อมูล ผลการเทียบไม่ยืนยันการรับหรือจ่ายจริง</small>
+<% if(period!=='old'){ %>
+<div class="line"><b>01/10/2026</b><span class="num">ยอดตั้งต้น</span><b class="num">0.00 บาท</b><span>ไม่ยกยอดเดิม</span></div>
+<% } %>
+<% for(const r of visible){ %>
+<div class="line"><span><b>E<%=r.id%></b> · <%=shortDay(r.day)%><small><%=r.legacy?'จ่ายเงินสำรองวิ่งรถ · พี่เก่ง':r.id===206?'เงินสำรองพี่ตุ้ย':r.amount>0?'เงินสำรองพี่เก่ง':'รายจ่ายรอบรถ'%></small></span>
+<span class="num"><%=r.amount>0&&!r.legacy?'+':''%><%=fmt(r.amount)%> บาท</span>
+<span class="num"><small><%=r.legacy?'แยกรอบเดิม':'สะสมจำลอง'%></small><b class="<%=r.balance<0?'neg':''%>"><%=r.legacy?'—':fmt(r.balance)%></b></span>
+<span class="<%=r.matched?'warn':'neg'%>"><%=r.status%></span></div><% } %>
+</section>
+<nav><a href="/accounting/overview">ภาพรวมการเงิน</a><a href="/accounting/capital?currency=THB">เงินทุน THB</a><a href="/expenses">ตรวจรายจ่าย</a></nav>
+</div>

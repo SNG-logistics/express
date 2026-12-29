@@ -1,0 +1,281 @@
+<%
+const tr=(th,lo)=>lang==='lo'?lo:th;
+const pages={overview:tr('ภาพรวมการเงิน','ພາບລວມການເງິນ'),entry:tr('ลงเงินรับ-จ่าย','ບັນທຶກເງິນຮັບ-ຈ່າຍ'),trips:tr('ต้นทุนรอบรถ','ຕົ້ນທຶນຖ້ຽວລົດ'),history:tr('ประวัติรายการ','ປະຫວັດລາຍການ')};
+const labels={INCOME:tr('เงินรับ','ເງິນຮັບ'),EXPENSE:tr('เงินจ่าย','ເງິນຈ່າຍ'),FREIGHT:tr('ค่าขนส่ง','ຄ່າຂົນສົ່ງ'),TRIP:tr('ค่าเที่ยวรถ','ຄ່າຖ້ຽວລົດ'),ADMIN:tr('ค่าใช้จ่ายทั่วไป','ຄ່າໃຊ້ຈ່າຍທົ່ວໄປ'),CAPITAL_IN:tr('เงินลงทุน','ເງິນລົງທຶນ'),CAPITAL:tr('ซื้อสินทรัพย์','ຊື້ຊັບສິນ'),LOAN_IN:tr('เงินกู้','ເງິນກູ້'),SERVICE:tr('ค่าบริการ','ຄ່າບໍລິການ'),OTHER_INCOME:tr('รายได้อื่น','ລາຍຮັບອື່ນ'),TRANSFER_IN:tr('โอนเข้า','ໂອນເຂົ້າ'),TRANSFER_OUT:tr('โอนออก','ໂອນອອກ'),REVERSAL:tr('กลับยอด','ກັບຍອດ'),PAYMENT:tr('ชำระออเดอร์','ຊຳລະອໍເດີ'),duplicate:tr('อาจซ้ำ','ອາດຊ້ຳ'),unlinked:tr('ยังไม่ผูกรถ','ຍັງບໍ່ຜູກລົດ'),missing:tr('ไม่พบรอบรถ','ບໍ່ພົບຖ້ຽວລົດ'),mismatch:tr('ยอดหรือข้อมูลไม่ตรง','ຍອດຫຼືຂໍ້ມູນບໍ່ກົງ'),transfer:tr('ตรวจคู่โอน','ກວດຄູ່ໂອນ')};
+const metrics={received:labels.INCOME,paid:labels.EXPENSE,balance:tr('เงินคงเหลือ','ເງິນຄົງເຫຼືອ'),investment:labels.CAPITAL_IN,freight:labels.FREIGHT,cost:tr('ต้นทุนขนส่ง','ຕົ້ນທຶນຂົນສົ່ງ'),profit:tr('กำไรขาดทุน','ກຳໄລຂາດທຶນ')};
+const tripLabel=tr('รอบรถ','ຖ້ຽວລົດ'), save=tr('บันทึก','ບັນທຶກ'), detail=tr('รายละเอียด','ລາຍລະອຽດ'),proof=tr('หลักฐาน','ຫຼັກຖານ');
+labels.FUND=labels.CAPITAL_IN;
+const alerts=rows.filter(r=>r.alerts.length);
+function tripSelect(selected){ %><label><%=tripLabel%><select name="trip_id"><option value="">—</option><% for(const t of trips){ %><option value="<%=t.id%>" <%=selected==t.id?'selected':''%>><%=t.trip_no%> · <%=t.day%></option><% } %></select></label><% }
+function options(list,selected){ for(const k of list){ %><option value="<%=k%>" <%=selected===k?'selected':''%>><%=labels[k]||k%></option><% }}
+%>
+<link rel="stylesheet" href="/finance-v2.css">
+<section class="fin2">
+<% if(page==='overview'){ %>
+  <div class="fin2-clean-head">
+    <small>SNG EXPRESS · <%=today%></small>
+    <h1><%=tr('เงินลงทุนก่อตั้งบริษัท','ເງິນລົງທຶນກໍ່ຕັ້ງບໍລິສັດ')%></h1>
+    <p class="fin2-muted"><%=tr('รวมรายการเงินลงทุน (CAPITAL_IN) และทุนสร้างบริษัทจากหน้า /expenses (ไม่รวมรอบรถ · มีสลิปหลักฐาน)','ລວມລາຍການເງິນລົງທຶນ (CAPITAL_IN) ແລະ ທຶນສ້າງບໍລິສັດຈາກ /expenses (ບໍ່ລວມຖ້ຽວລົດ · ມີສະລິບ)')%> · <a href="/expenses"><%=tr('เปิดหน้า /expenses','ເປີດໜ້າ /expenses')%></a></p>
+  </div>
+  <% if(typeof missing!=='undefined' && missing.length){ %>
+  <aside role="alert" class="warn">
+    <%=tr('ข้อมูลบางส่วนไม่พร้อม กรุณาแจ้งผู้ดูแลระบบ','ຂໍ້ມູນບໍ່ຄົບ ກະລຸນາແຈ້ງຜູ້ດູແລລະບົບ')%>
+    <%for(const name of missing){%><div>FIN-SCHEMA-<%=name%></div><%}%>
+  </aside>
+  <% } %>
+  <% const capList = typeof capitalRows !== 'undefined' ? capitalRows : []; %>
+  <% const capTotals = typeof capitalTotals !== 'undefined' ? capitalTotals : []; %>
+  <% if(capTotals.length){ %>
+  <div class="cards fin2-summary-grid">
+    <% for(const t of capTotals){ %>
+    <article class="fin2-total-card">
+      <small><%=tr('ยอดลงทุนรวม','ຍອດລົງທຶນລວມ')%> · <%=t.currency%> (<%=t.count%>)</small>
+      <div class="fin2-total-amount"><%=t.amount%> <span><%=t.currency%></span></div>
+      <% if(typeof t.ledger!=='undefined' && typeof t.expenses!=='undefined'){ %>
+      <small class="fin2-muted">V2: <%=t.ledger%> · /expenses: <%=t.expenses%></small>
+      <% } %>
+    </article>
+    <% } %>
+  </div>
+  <% } %>
+  <% if(writer){ %>
+  <details class="fin2-add-box">
+    <summary>＋ <%=tr('เพิ่มยอดลงทุนก่อตั้งบริษัท / สิ่งปลูกสร้าง','ເພີ່ມຍອດລົງທຶນກໍ່ຕັ້ງບໍລິສັດ / ສິ່ງປຸກສ້າງ')%></summary>
+    <form class="cards" method="post" action="<%=root%>/entry" data-upload-actor="<%=actorId%>" enctype="multipart/form-data">
+      <input type="hidden" name="requestId" value="<%=entryId%>">
+      <input type="hidden" name="returnTo" value="overview">
+      <input type="hidden" name="entry_type" value="INCOME">
+      <input type="hidden" name="category" value="CAPITAL_IN">
+      <label><%=tr('วันที่ลงทุน (ย้อนหลังได้)','ວັນທີລົງທຶນ')%><input type="date" name="entry_date" required max="<%=today%>" value="<%=today%>"></label>
+      <label><%=tr('จำนวนเงิน','ຈຳນວນເງິນ')%><input name="amount" type="number" inputmode="decimal" min=".01" step=".01" required></label>
+      <label><%=tr('สกุลเงิน','ສະກຸນເງິນ')%><select name="currency" id="unit"><%options(Object.keys(sums))%></select></label>
+      <label><%=tr('กระเป๋า','ກະເປົາ')%><select required name="wallet_id" id="wallet"><%for(const w of wallets.filter(w=>w.is_active)){%><option data-unit="<%=w.currency%>" value="<%=w.id%>"><%=w.name%> · <%=w.currency%></option><%}%></select></label>
+      <label><%=tr('รายการ / ชื่อทุน','ລາຍການ / ຊື່ທຶນ')%><input name="title" required maxlength="120" placeholder="<%=tr('เช่น ค่าก่อสร้าง / ทุนก่อตั้ง','ເຊັ່ນ ຄ່າກໍ່ສ້າງ / ທຶນກໍ່ຕັ້ງ')%>"></label>
+      <label><%=tr('ผู้ลงทุน','ຜູ້ລົງທຶນ')%><input name="counterparty" maxlength="120"></label>
+      <label><%=tr('หมายเหตุเพิ่มเติม','ໝາຍເຫດເພີ່ມເຕີມ')%><input name="description" maxlength="500"></label>
+      <label><%=tr('สลิปหลักฐาน (0–5 ไฟล์ JPG/PNG/PDF ≤ 5 MB)','ສະລິບຫຼັກຖານ (0–5 ໄຟລ໌)')%><input name="proof" multiple type="file" accept="image/png,image/jpeg,application/pdf"></label>
+      <button><%=save%></button>
+    </form>
+  </details>
+  <% } %>
+  <% if(!capList.length){ %>
+  <article class="fin2-empty">
+    <p><%=tr('ยังไม่มียอดลงทุนก่อตั้งบริษัทในสมุดบัญชี','ຍັງບໍ່ມີຍອດລົງທຶນກໍ່ຕັ້ງບໍລິສັດໃນບັນຊີ')%></p>
+  </article>
+  <% } else { %>
+  <div class="fin2-cap-list">
+    <% for(const r of capList){
+      const ref = r.source + r.id;
+      const receiptHref = (typeof r.receipt_image === 'string' && /^\/(uploads\/expenses\/|accounting\/)/.test(r.receipt_image)) ? r.receipt_image : '';
+      const receiptIsImg = /\.(png|jpe?g|webp|gif)(\?|$)/i.test(receiptHref);
+      const pFiles = Array.isArray(r.proofFiles) ? r.proofFiles : [];
+      const totalProofs = pFiles.length + (receiptHref ? 1 : 0);
+      const walletName = wallets.find(w => w.id == r.wallet_id)?.name || '';
+    %>
+    <article class="fin2-cap-item">
+      <div class="pair">
+        <div>
+          <span class="fin2-badge"><%=r.source%>#<%=r.id%></span>
+          <% if(r.source==='E'){ %><span class="fin2-badge fin2-badge-muted"><%=tr('ทุนสร้างบริษัท · /expenses','ທຶນສ້າງບໍລິສັດ · /expenses')%></span><% } %>
+          <small class="fin2-muted"><%=r.day%></small>
+          <% if(walletName){ %><small class="fin2-muted"> · <%=walletName%></small><% } %>
+        </div>
+        <b class="fin2-cap-amount"><%=r.amount%> <%=r.currency%></b>
+      </div>
+      <% if(r.title){ %><div class="fin2-cap-title"><%=r.title%></div><% } %>
+      <% if(r.counterparty || r.description){ %>
+      <div class="fin2-muted">
+        <%=r.counterparty || ''%><% if(r.counterparty && r.description){ %> · <% } %><%=r.description || ''%>
+      </div>
+      <% } %>
+      <div class="fin2-proof-section">
+        <div class="pair">
+          <small><b><%=tr('สลิปหลักฐาน','ສະລິບຫຼັກຖານ')%></b> · <%=totalProofs%></small>
+          <% if(!totalProofs){ %><span class="fin2-badge fin2-badge-muted"><%=tr('ยังไม่มีสลิป','ຍັງບໍ່ມີສະລິບ')%></span><% } %>
+        </div>
+        <% if(totalProofs){ %>
+        <div class="fin2-proof-grid">
+          <% for(const f of pFiles){
+            const isImg = f.mime === 'image/png' || f.mime === 'image/jpeg';
+            const url = root + '/file/' + f.id;
+          %>
+          <a class="fin2-proof-card" href="<%=url%>" target="_blank" rel="noopener">
+            <% if(isImg){ %>
+              <img class="fin2-proof-thumb" src="<%=url%>" alt="proof-<%=f.id%>" loading="lazy">
+            <% } else { %>
+              <div class="fin2-proof-pdf">PDF #<%=f.id%></div>
+            <% } %>
+            <small><%=f.uploaded_name || ('#' + f.id)%> · <%=f.day%></small>
+          </a>
+          <% } %>
+          <% if(receiptHref){ %>
+          <a class="fin2-proof-card" href="<%=receiptHref%>" target="_blank" rel="noopener">
+            <% if(receiptIsImg){ %>
+              <img class="fin2-proof-thumb" src="<%=receiptHref%>" alt="receipt-<%=r.id%>" loading="lazy">
+            <% } else { %>
+              <div class="fin2-proof-pdf"><%=tr('เปิดไฟล์แนบ','ເປີດໄຟລ໌ແນບ')%></div>
+            <% } %>
+            <small><%=tr('สลิปแนบเดิม','ສະລິບແນບເດີມ')%></small>
+          </a>
+          <% } %>
+        </div>
+        <% } %>
+        <% if(writer){ %>
+        <details id="attach-<%=ref%>" class="fin2-attach-box">
+          <summary>＋ <%=tr('แนบสลิปหลักฐาน','ແນບສະລິບຫຼັກຖານ')%></summary>
+          <form class="cards" method="post" action="<%=root%>/attach/<%=r.source%>/<%=r.id%>" data-upload-actor="<%=actorId%>" enctype="multipart/form-data">
+            <input type="hidden" name="requestId" value="<%=r.attachmentId%>">
+            <input type="hidden" name="returnTo" value="overview">
+            <label>1–5 · JPG / PNG / PDF ≤ 5 MB<input type="file" required multiple name="proof" accept="image/jpeg,image/png,application/pdf"></label>
+            <button><%=tr('บันทึกสลิป','ບັນທຶກສະລິບ')%></button>
+          </form>
+        </details>
+        <% } %>
+        <% if(manager && r.source==='L'){ %>
+        <details class="fin2-attach-box">
+          <summary><%=tr('แก้ไข / ลบรายการ','ແກ້ໄຂ / ລຶບລາຍການ')%></summary>
+          <form class="cards" method="post" action="<%=root%>/revise/<%=r.id%>" data-revise="<%=r.id%>" data-actor="<%=actorId%>">
+            <input type="hidden" name="_csrf" value="<%=csrfToken%>">
+            <input type="hidden" name="requestId" value="<%=r.requestId%>">
+            <input type="hidden" name="revision" value="<%=r.revision%>">
+            <input type="hidden" name="returnTo" value="overview">
+            <label><%=tr('วันที่ลงทุน','ວັນທີລົງທຶນ')%><input type="date" name="entry_date" required max="<%=today%>" value="<%=r.day%>"></label>
+            <label><%=tr('จำนวนเงิน','ຈຳນວນເງິນ')%><input name="amount" type="number" inputmode="decimal" min=".01" step=".01" required value="<%=r.amount%>"></label>
+            <label><%=tr('กระเป๋า','ກະເປົາ')%><select name="wallet_id" required><%for(const w of wallets.filter(w=>w.is_active || String(w.id)===String(r.wallet_id))){%><option value="<%=w.id%>" <%=String(w.id)===String(r.wallet_id)?'selected':''%>><%=w.name%> · <%=w.currency%></option><%}%></select></label>
+            <label><%=tr('รายการ / ชื่อทุน','ລາຍການ / ຊື່ທຶນ')%><input name="title" value="<%=r.title%>" maxlength="120" required></label>
+            <label><%=tr('ผู้ลงทุน','ຜູ້ລົງທຶນ')%><input name="counterparty" value="<%=r.counterparty||''%>" maxlength="120"></label>
+            <label><%=tr('หมายเหตุเพิ่มเติม','ໝາຍເຫດເພີ່ມເຕີມ')%><input name="description" value="<%=r.description||''%>" maxlength="500"></label>
+            <label><%=tr('เหตุผลในการแก้ / ลบ','ເຫດຜົນ')%><input name="reason" required maxlength="500" placeholder="<%=tr('เช่น แก้วันที่/ยอด หรือลบรายการซ้ำ','ເຊັ່ນ ແກ້ວັນທີ/ຍອດ ຫຼື ລຶບລາຍການຊ້ຳ')%>"></label>
+            <button name="action" value="edit"><%=tr('บันทึกการแก้ไข','ບັນທຶກການແກ້ໄຂ')%></button>
+            <button class="cancel" name="action" value="cancel"><%=tr('ลบ / ยกเลิกรายการ','ລຶບ / ຍົກເລີກລາຍການ')%></button>
+            <div role="alert" class="warn" hidden><span></span> <a target="_blank" rel="noopener"></a></div>
+          </form>
+        </details>
+        <% } %>
+      </div>
+    </article>
+    <% } %>
+  </div>
+  <% } %>
+  <% if(writer){ %><script src="/finance-v2.js" defer></script><script src="/finance-upload.js" defer></script><% } %>
+  <% if(manager){ %><script src="/finance-revise.js?v=066" defer></script><% } %>
+<% } else { %>
+<small>SNG EXPRESS · V2 / <%=today%></small>
+<h1><%=pages[page]%></h1>
+<% if(typeof missing!=='undefined' && missing.length){ %>
+<aside role="alert" class="warn">
+<%=tr('ข้อมูลบางส่วนไม่พร้อม ยอดด้านล่างมาจากสมุดเงินสดเท่านั้น ปิดการบันทึกและส่งออกชั่วคราว กรุณาแจ้งผู้ดูแลระบบ','ຂໍ້ມູນບໍ່ຄົບ ສະແດງຍອດຈາກບັນຊີເງິນສົດເທົ່ານັ້ນ ປິດການບັນທຶກແລະສົ່ງອອກຊົ່ວຄາວ')%>
+<%for(const name of missing){%><div>FIN-SCHEMA-<%=name%></div><%}%>
+</aside>
+<% } %>
+<nav><%for(const [key,name] of Object.entries(pages)){%><a class="<%=page===key?'selected':''%>" href="<%=root%>/<%=key%>"><%=name%></a><%}%></nav>
+<% if(alerts.length){ %><a class="warn" href="<%=root%>/history?alert=1"><%=tr('รายการที่ต้องตรวจ','ລາຍການຕ້ອງກວດ')%> · <%=alerts.length%></a><% } %>
+<% if(typeof founding !== 'undefined' && founding.length){ %>
+<section>
+  <h2><%=tr('ข้อมูลก่อตั้ง SNG EXPRESS','ຂໍ້ມູນການກໍ່ຕັ້ງ SNG EXPRESS')%></h2>
+  <div class="cards">
+  <% for(const item of founding){ %>
+    <article>
+      <small><%=item.day%> · #<%=item.legacy_id%></small>
+      <h2><%=item.currency%> <%=Number(item.amount).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})%></h2>
+    </article>
+  <% } %>
+  </div>
+  <p><%=tr('ประวัติก่อตั้ง แยกจากเงินสดและกำไรของรอบใหม่','ປະຫວັດການກໍ່ຕັ້ງ ແຍກຈາກເງິນສົດ ແລະ ກຳໄລຂອງຮອບໃໝ່')%></p>
+</section>
+<% } %>
+<% if(locals.pilot && q.scope!=='legacy'){ %><%- include('components/revenue-pilot',{tr}) %><% } %>
+<% if(page==='entry' && writer){%>
+<form class="cards" method="post" action="<%=root%>/entry" data-upload-actor="<%=actorId%>" enctype="multipart/form-data">
+<input type="hidden" name="requestId" value="<%=entryId%>">
+<label><%=tr('วันที่','ວັນທີ')%><input type="date" name="entry_date" required max="<%=today%>" value="<%=today%>"></label>
+<label><%=tr('ประเภท','ປະເພດ')%><select name="entry_type" id="flow"><%options(['INCOME','EXPENSE'])%></select></label>
+<label><%=tr('หมวด','ໝວດ')%><select name="category" id="category"><optgroup label="<%=labels.INCOME%>"><%options([...(locals.pilot?[]:['FREIGHT']),'SERVICE','OTHER_INCOME','CAPITAL_IN','LOAN_IN','COD'])%></optgroup><optgroup label="<%=labels.EXPENSE%>"><%options(['TRIP','ADMIN','CAPITAL'])%></optgroup></select></label>
+<label><%=tr('จำนวนเงิน','ຈຳນວນເງິນ')%><input name="amount" type="number" inputmode="decimal" min=".01" step=".01" required></label>
+<label><%=tr('สกุลเงิน','ສະກຸນເງິນ')%><select name="currency" id="unit"><%options(Object.keys(sums))%></select></label>
+<label><%=tr('กระเป๋า','ກະເປົາ')%><select required name="wallet_id" id="wallet"><%for(const w of wallets.filter(w=>w.is_active)){%><option data-unit="<%=w.currency%>" value="<%=w.id%>"><%=w.name%> · <%=w.currency%></option><%}%></select></label>
+<label><%=detail%><input name="title" required maxlength="120"></label>
+<label><%=tr('ผู้รับหรือผู้จ่าย','ຜູ້ຮັບຫຼືຜູ້ຈ່າຍ')%><input name="counterparty" maxlength="120"></label>
+<%tripSelect()%>
+<label><%=proof%> · 0–5 JPG / PNG / PDF ≤ 5 MB<input name="proof" multiple type="file" accept="image/png,image/jpeg,application/pdf"></label>
+<button><%=save%></button></form><script src="/finance-v2.js" defer></script>
+<details><summary><%=tr('โอนระหว่างกระเป๋า','ໂອນລະຫວ່າງກະເປົາ')%></summary>
+<form class="cards" method="post" action="<%=root%>/transfer">
+<input type="hidden" name="_csrf" value="<%=csrfToken%>"><input type="hidden" name="requestId" value="<%=transferId%>">
+<label><%=tr('วันที่','ວັນທີ')%><input type="date" name="entryDate" required value="<%=today%>" max="<%=today%>"></label>
+<%for(const [key,amount,label] of [['fromWalletId','outAmount',labels.TRANSFER_OUT],['toWalletId','inAmount',labels.TRANSFER_IN]]){%>
+<label><%=label%><select required name="<%=key%>"><option value="">—</option><%for(const w of wallets.filter(w=>w.is_active)){%><option value="<%=w.id%>"><%=w.name%> · <%=w.currency%></option><%}%></select></label>
+<label><%=label%> · <%=tr('จำนวนเงิน','ຈຳນວນເງິນ')%><input name="<%=amount%>" type="number" step=".01" min=".01" required></label>
+<%}%><label><%=detail%><input name="description" maxlength="500"></label><button><%=save%></button></form></details>
+<% } else if(page==='trips'){%>
+<p><%=tr('นับค่าขนส่งและค่าใช้จ่ายที่ผูกรถแล้ว • ผูกเพิ่มได้ในประวัติรายการ','ນັບຄ່າຂົນສົ່ງແລະຄ່າໃຊ້ຈ່າຍທີ່ຜູກລົດແລ້ວ • ຜູກເພີ່ມໄດ້ໃນປະຫວັດ')%></p>
+<%if(!trips.length){%><p><%=labels.missing%></p><%}%>
+<div class="cards"><%for(const t of trips){if(q.trip_id && q.trip_id!==String(t.id))continue;%><article><h2><a href="<%=root%>/history?trip_id=<%=t.id%>"><%=t.trip_no%></a></h2><%=t.day%> · <%=t.orders_count%> <%=tr('ออเดอร์','ອໍເດີ')%>
+<%if(!Object.keys(t.sums).length){%><p><%=metrics.cost%> · 0</p><%}%>
+<%for(const [c,g] of Object.entries(t.sums)){%><hr><b><%=c%></b><div class="pair"><%=tr('รับเงินจริง','ຮັບແລ້ວ')%><b><%=money(g.income)%></b></div>
+<%if(g.billed!=null){%><div class="pair">รายได้ตามออเดอร์<b><%=money(g.billed)%></b></div>
+<div class="pair">เงินสด / เงินโอน<b><%=money(g.cash)%> / <%=money(g.transfer)%></b></div>
+<%if(g.unallocated){%><div class="pair">รับแล้ว รอจับคู่<b><%=money(g.unallocated)%></b></div><%}%>
+<div class="pair strong">ลูกหนี้ค้างรับ<b><%=money(g.due)%></b></div>
+<div class="pair">COD แยกต่างหาก<b><%=money(g.cod)%> THB</b></div>
+<div class="pair">กำไรตามออเดอร์<b><%=money(g.billed-g.cost)%></b></div><%}%>
+<%for(const r of g.items){%><div class="pair">#<%=r.id%> <%=r.title%><span><%=r.amount%></span></div><%}%>
+<div class="pair"><%=metrics.cost%><b><%=money(g.cost)%></b></div>
+<div class="pair strong"><%=tr('เงินรับจริงหักต้นทุน','ເງິນຮັບຫັກຕົ້ນທຶນ')%><b><%=money(g.income-g.cost)%></b></div><%}%></article><%}%></div>
+<% } else if(page==='history'){%>
+<nav><a href="<%=root%>/history"><%=tr('สมุดปัจจุบัน','ບັນຊີປັດຈຸບັນ')%></a>
+<%if(legacy.rows.length){%><a href="?scope=legacy"><%=tr('กระทบยอดเดิม','ກວດຍອດເກົ່າ')%> · <%=legacy.rows.length%></a>
+<a href="?scope=legacy&keng=1"><%=tr('พี่เก่ง','ອ້າຍເກັ່ງ')%> · 50</a>
+<a href="?scope=legacy&tui=1"><%=tr("พี่ตุ้ย","ອ້າຍຕຸ້ຍ")%> · <%=legacy.tuiRows.length%></a><%}%>
+<a href="<%=root%>/proofs"><%=tr('ตรวจหลักฐาน','ກວດຫຼັກຖານ')%></a></nav>
+<%if(q.scope==='legacy'){%>
+<p><%=tr('R = สมุดเดิม 24 ธ.ค. 2026 ไม่รวมซ้ำในยอดปัจจุบัน ไฟล์เดิมไม่รวมสลิป ตัวกรองตรวจเฉพาะหลักฐานที่แนบในเครื่อง','R = ບັນຊີເກົ່າ 24/12/2026 ບໍ່ລວມໃນຍອດປັດຈຸບັນ ກວດສະເພາະຫຼັກຖານໃນເຄື່ອງ')%></p>
+<div class="cards"><%for(const [unit,s] of Object.entries(legacy.summary)){%>
+<article><h2><%=unit%></h2><%for(const [k,label] of [['income',labels.INCOME],['expense',labels.EXPENSE],['net',tr('สุทธิ','ສຸດທິ')],['keng',tr('จ่ายโดยพี่เก่ง','ອ້າຍເກັ່ງຈ່າຍ')],['tui',tr('จ่ายโดยพี่ตุ้ย','ອ້າຍຕຸ້ຍຈ່າຍ')],['delta',tr('ต่างจากยอดอ้างอิง','ຕ່າງຈາກຍອດອ້າງອີງ')]]){%>
+<div class="pair"><%=label%><b><%=s[k]%></b></div><%}%></article><%}%></div><%}%>
+<form class="cards"><label><%=tr('ตั้งแต่','ຕັ້ງແຕ່')%><input type="date" name="from" value="<%=q.from%>"></label>
+<input type="hidden" name="scope" value="<%=q.scope%>"><input type="hidden" name="keng" value="<%=q.keng%>"><input type="hidden" name="tui" value="<%=q.tui%>">
+<label><%=tr('รหัสรายการ','ລະຫັດລາຍການ')%><input name="ref" value="<%=q.ref%>" placeholder="258"></label>
+<label><input type="checkbox" name="missingProof" value="1" <%=q.missingProof?'checked':''%>> <%=tr('ยังไม่มีหลักฐาน','ຍັງບໍ່ມີຫຼັກຖານ')%></label>
+<label><%=tr('ถึง','ເຖິງ')%><input type="date" name="to" value="<%=q.to%>"></label><%tripSelect(q.trip_id)%>
+<%for(const key of ['kind','category']){%><label><%=key==='kind'?tr('ประเภท','ປະເພດ'):tr('หมวด','ໝວດ')%><select name="<%=key%>"><option value="">—</option><%options(new Set(rows.map(r=>r[key])),q[key])%></select></label><%}%>
+<label><input type="checkbox" name="alert" value="1" <%=q.alert?'checked':''%>> <%=tr('เฉพาะปัญหา','ສະເພາະບັນຫາ')%></label>
+<button><%=tr('ค้นหา','ຄົ້ນຫາ')%></button><%if(typeof missing==='undefined'||!missing.length){%><button name="csv" value="1">CSV ↓</button><%}%></form>
+<p><%=tr('เฉพาะ L เข้ายอดสมุดเงินสด • E รายจ่ายไม่มีคู่ · P ชำระออเดอร์ · C เก็บปลายทาง · K/I ทุน','ສະເພາະ L ເຂົ້າຍອດບັນຊີ • E ລາຍຈ່າຍບໍ່ມີຄູ່ · P ຊຳລະອໍເດີ · C ເກັບປາຍທາງ · K/I ທຶນ')%></p>
+<%for(const e of events){%><details><summary>#<%=e.ledger_id%> · <%=e.action%> · <%=e.actor||e.actor_id%> · <%=e.recorded_at.toISOString()%></summary><%=e.reason%><pre><%=e.before_data%>
+→ <%=e.after_data%></pre></details><%}%>
+<b><%=count%> <%=tr('รายการ','ລາຍການ')%></b>
+<%for(const r of filtered){ const ledger=r.source==='L', href=r.receipt_image||''; %>
+<article><div class="pair"><span><%=r.source%>#<%=r.id%> · <%=r.day%> · <%=labels[r.kind]||r.kind%> / <%=labels[r.category]||r.category%></span><b><%=r.amount%> <%=r.currency%></b></div>
+<%=r.title%> · <%=r.counterparty%> <%=r.description%> · <%=wallets.find(w=>w.id==r.wallet_id)?.name%> <%=trips.find(t=>t.id==r.trip_id)?.trip_no%>
+<%if(r.order_id){%> · Order #<%=r.order_id%><%}%><%if(r.receipt){%> · <%=r.receipt.payment_id?"Payment #"+r.receipt.payment_id:"จับคู่รายการเดิม"%> · <%=r.receipt.method%> · รอบเดิม #<%=r.receipt.trip_id%><%}%>
+<%if(r.cancelled){%><b class="warn"><%=tr('ยกเลิกแล้ว','ຍົກເລີກແລ້ວ')%></b><%}%>
+<%for(const a of r.alerts){%><p class="warn"><%=labels[a]%> · FIN-<%=r.source%><%=r.id%>-<%=a%></p><%}%>
+<%if(/^\/(uploads\/expenses\/|accounting\/)/.test(href)){%><a href="<%=href%>"><%=proof%></a><%}%>
+<%if(ledger){%><a href="?audit=<%=r.id%>"><%=tr('ประวัติแก้ไข','ປະຫວັດແກ້ໄຂ')%> #<%=r.created_by%></a><%}%>
+<%if(r.excelRow){%><p>Excel #<%=r.excelRow%> · <%=r.excelDate%> → <%=r.day%> (UTC+7)</p><%}%>
+<%if(r.reviewPair){%><p class="warn"><%=tr('รอยืนยันเงินสำรอง เทียบกับ','ລໍຢືນຢັນເງິນສຳຮອງ ທຽບກັບ')%> <a href="?scope=legacy&ref=<%=r.reviewPair%>">R#<%=r.reviewPair%></a></p><%}%>
+<%const ref=r.source+r.id,attach=tr('แนบหลักฐาน','ແນບຫຼັກຖານ');%>
+<div class="pair"><a href="<%=root%>/proofs?ref=<%=ref%>"><%=proof%> · <%=r.proofCount%></a></div>
+<%if(writer){%><details id="attach-<%=ref%>"><summary>＋ <%=attach%></summary>
+<form class="cards" method="post" action="<%=root%>/attach/<%=r.source%>/<%=r.id%>" data-upload-actor="<%=actorId%>" enctype="multipart/form-data">
+<input type="hidden" name="requestId" value="<%=r.attachmentId%>">
+<label>1–5 · JPG / PNG / PDF ≤ 5 MB<input type="file" required multiple name="proof" accept="image/jpeg,image/png,application/pdf"></label>
+<button><%=attach%> · <%=ref%></button></form></details><%}%>
+<%if(ledger && !r.receipt && !r.cancelled && !r.transfer_group_id && r.category!=='REVERSAL' && (manager || (writer && r.kind==='EXPENSE' && !r.trip_id))){%>
+<details><summary><%=manager?tr('แก้ไข / ยกเลิก','ແກ້ໄຂ / ຍົກເລີກ'):tripLabel%></summary>
+<button type="button" onclick="const panel=document.getElementById('attach-<%=ref%>');panel.open=true;panel.scrollIntoView({block:'center'})">＋ <%=attach%></button>
+<form class="cards" method="post" action="<%=root%>/revise/<%=r.id%>" data-revise="<%=r.id%>" data-actor="<%=actorId%>">
+<input type="hidden" name="_csrf" value="<%=csrfToken%>"><input type="hidden" name="requestId" value="<%=r.requestId%>"><input type="hidden" name="revision" value="<%=r.revision%>">
+<%if(manager){%><label><%=detail%><input name="title" value="<%=r.title%>" maxlength="120" required></label><%}%>
+<%tripSelect(r.trip_id)%><label><%=tr('เหตุผล','ເຫດຜົນ')%><input name="reason" required maxlength="500"></label>
+<button name="action" value="<%=manager?'edit':'link'%>"><%=save%></button>
+<%if(manager){%><button class="cancel" name="action" value="cancel"><%=tr('ยกเลิกและกลับยอด','ຍົກເລີກແລະກັບຍອດ')%></button><%}%>
+<div role="alert" class="warn" hidden><span></span> <a target="_blank" rel="noopener"></a></div>
+</form></details><%}%></article><%}%>
+<script defer src="/finance-revise.js?v=065"></script>
+<%for(const p of [index-1,index+1]){if(p>0 && (p-1)*50<count){%><a href="?<%=new URLSearchParams({...q,p})%>"><%=p<index?'←':'→'%> <%=p%></a><%}}%>
+<%}else{%><p><%=tr('ดูได้อย่างเดียว','ອ່ານເທົ່ານັ້ນ')%></p><%}%>
+<%if(writer && ['history','entry'].includes(page)){%><script src="/finance-upload.js" defer></script><%}%>
+<% } %>
+</section>

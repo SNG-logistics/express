@@ -1,0 +1,25 @@
+<% const tr=(th,lo)=>lang==='lo'?lo:th;
+const decision=k=>k==='VERIFIED'?tr('ตรวจแล้ว','ກວດແລ້ວ'):k==='RETURNED'?tr('ส่งกลับ','ສົ່ງຄືນ'):tr('รอตรวจ','ລໍກວດ'); %>
+<link rel="stylesheet" href="/finance-v2.css">
+<section class="fin2">
+<small>SNG EXPRESS · V2 / UTC+7</small>
+<h1><%=tr('ตรวจหลักฐาน','ກວດຫຼັກຖານ')%> · <%=list.length%></h1>
+<nav><a href="<%=root%>/history">← <%=tr('ประวัติรายการ','ປະຫວັດລາຍການ')%></a>
+<a href="<%=root%>/proofs"><%=tr('ทั้งหมด','ທັງໝົດ')%></a><a href="?pending=1"><%=decision()%></a></nav>
+<%if(!list.length){%><p><%=tr('ไม่มีไฟล์แนบใหม่ใน V2','ບໍ່ມີໄຟລ໌ແນບໃໝ່ໃນ V2')%></p><%}%>
+<%for(const f of list){const ref=f.source+f.source_id,latest=f.reviews[0];%>
+<article>
+<div class="pair"><a href="<%=root%>/history?scope=<%=f.source==='R'?'legacy':''%>&ref=<%=ref%>"><%=ref%> · <%=f.day%></a>
+<b><%=decision(latest?.decision)%></b></div>
+<a href="<%=root%>/file/<%=f.id%>">↓ #<%=f.id%> · <%=f.mime%></a>
+<p><%=tr('แนบโดย','ແນບໂດຍ')%> <%=f.uploaded_name%> · <%=f.uploaded%></p>
+<%for(const r of f.reviews){%><div><%=decision(r.decision)%> · <%=r.reviewer_name%> · <%=r.reviewed%> · <%=r.note%></div><%}%>
+<%if(writer){%>
+<form method="post" class="cards" action="<%=root%>/review/<%=f.id%>">
+<input type="hidden" name="_csrf" value="<%=csrfToken%>">
+<input type="hidden" name="requestId" value="<%=f.requestId%>">
+<input type="hidden" name="revision" value="<%=latest?.revision||'0'%>">
+<label><%=tr('หมายเหตุ / เหตุผลที่ส่งกลับ','ໝາຍເຫດ / ເຫດຜົນສົ່ງຄືນ')%><input maxlength="500" name="note"></label>
+<button name="decision" value="VERIFIED"><%=decision('VERIFIED')%></button>
+<button class="cancel" name="decision" value="RETURNED"><%=decision('RETURNED')%></button>
+</form><%}%></article><%}%></section>

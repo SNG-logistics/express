@@ -131,10 +131,11 @@ test('the horoscope page is login-required, no public/guest route', () => {
   assert.doesNotMatch(route, /router\.get\('\/horoscope'/);
 });
 
-test('app.js mounts the horoscope route and restores /member on the bare bounce path', () => {
+test('app.js mounts the horoscope route and restores /member on the bare bounce path', async () => {
   assert.match(app, /import horoscopeRoutes from '\.\/routes\/horoscope\.js';/);
-  assert.match(app, /app\.use\(horoscopeRoutes\);/);
-  assert.match(app, /'\/quote-request', '\/quote-requests', '\/horoscope',/);
+  assert.match(app, /portal\.use\([^)]*horoscopeRoutes/);
+  const gate = await readFile(new URL('../../src/middleware/portalHosts.js', import.meta.url), 'utf8');
+  assert.match(gate, /'\/quote-request', '\/quote-requests', '\/horoscope',/);
 });
 
 test('showHoroscope reads birth_date, passes the viewer\'s language, and degrades to a null fortune on any error, never a 500', () => {

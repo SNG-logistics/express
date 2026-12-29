@@ -3,6 +3,7 @@
 
 import express from 'express';
 import session from 'express-session';
+import { portalHosts, createSessions } from './middleware/portalHosts.js';
 import MySQLStoreFactory from 'express-mysql-session';
 import helmet from 'helmet';
 import path from 'path';
@@ -12,6 +13,10 @@ import expressLayouts from 'express-ejs-layouts';
 import csrf from 'csurf';
 
 import authRoutes from './routes/auth.js';
+import {slip} from './controllers/books053.js';
+import {fundingSources} from './constants/finance.js'
+import {financeGuard,permissions} from './middleware/financePolicy.js'
+import {requireLogin} from './middleware/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
 import orderRoutes from './routes/orders.js';
 import scannerRoutes from './routes/scanner.js';
@@ -26,6 +31,7 @@ import dispatchRoutes from './routes/dispatch.js';
 import whatsappRoutes from './routes/whatsapp.js'; // Enabled WhatsApp
 import settingsRoutes from './routes/settings.js';
 import partnerRoutes from './routes/partner.js';
+import accountingRoutes from './routes/accounting.js';
 import expensesRoutes from './routes/expenses.js';
 import spaceBookingRoutes from './routes/spaceBooking.js';
 import riderRoutes from './routes/rider.js';
@@ -49,6 +55,14 @@ import horoscopeRoutes from './routes/horoscope.js';
 import { i18nMiddleware } from './middleware/i18n.js';
 import { themeMiddleware } from './middleware/theme.js';
 import pool from './config/db.js';
+const localOnly = process.env.NODE_ENV === 'development' && process.env.SNG_LOCAL_ONLY === '1';
+if (localOnly) {
+  if (!['localhost','127.0.0.1','::1'].includes(process.env.DB_HOST || '127.0.0.1')) {
+    throw new Error('SNG_LOCAL_ONLY requires a local DB_HOST');
+  }
+  const { waitLocalDb } = await import('./config/waitLocalDb.js');
+  await waitLocalDb(pool);
+}
 import { getCompanySettings } from './services/companySettingsService.js';
 import { companyPhone, companyEmail, telHref } from './utils/companyContact.js';
 
@@ -125,7 +139,7 @@ async function initDb() {
 
     console.log('[DB] initDb complete.');
   } catch (err) {
-    console.error('[DB] initDb error:', err.message);
+    console.error('[DB] initDb error:', err.code, err.message || err.errors?.[0]?.message);
     // Do not crash startup — app may still work for most features
   }
 }
@@ -160,17 +174,38 @@ app.use((_req, res, next) => {
 
 // ─── Security Headers ───────────────────────────────────────────────────────
 app.use(helmet({
+  // Keep Origin on same-site form POSTs without sharing referrers across hosts.
+  referrerPolicy: { policy: 'same-origin' },
   contentSecurityPolicy: false,  // EJS inline scripts; enable when migrating to external JS
   crossOriginEmbedderPolicy: false, // allow image loading
 }));
 
 // ─── Webhook routes FIRST (before body-parser consumes stream) ─────────────
 // LINE/FB webhooks need raw body for signature verify — must be before express.json
-app.use(webhookRoutes);
+const portals = portalHosts(process.env);
+app.use(portals.route);
+app.use((req,res,next) => req.customerPortal ? next() : webhookRoutes(req,res,next));
 
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
-app.use(express.static(path.join(__dirname, '../public')));
+const servePublic = express.static(path.join(__dirname, '../public'));
+// Existing expense receipts must pass the same staff checks as new evidence.
+app.use((req,res,next)=>{
+  let pathname;
+  try { pathname=path.posix.normalize(decodeURIComponent(req.path).replaceAll('\\','/')); }
+  catch { return res.sendStatus(400); }
+  if(/^\/uploads\/expenses(?:\/|$)/i.test(pathname)){
+    return sessionMiddleware(req,res,(err)=>{
+      if(err) return next(err);
+      const user=req.session?.user;
+      if(!user || !permissions(user).view)
+        return res.sendStatus(403);
+      res.set({'Cache-Control':'private, no-store','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'});
+      servePublic(req,res,()=>res.sendStatus(404));
+    });
+  }
+  return servePublic(req,res,next);
+});
 
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -201,121 +236,22 @@ if (!sessionSecret || sessionSecret.startsWith('change_me')) {
   console.warn('[SECURITY] SESSION_SECRET is not configured — using insecure default for local dev only.');
 }
 
-const sessionMiddleware = session({
-    store: sessionStore,
-    secret: sessionSecret || 'dev_only_insecure_fallback_' + Date.now(),
-    resave: false,
-    saveUninitialized: false,
-    name: 'sng.sid',  // non-default cookie name hides framework identity
-    cookie: {
-      secure: isProduction, // true on Production (HTTPS), false on Local
-      httpOnly: true,
-      sameSite: 'lax',
-      maxAge: 1000 * 60 * 60 * 24 // 1 day
-    }
-  });
+const sessionMiddleware = createSessions(sessionStore, sessionSecret, isProduction);
 app.use(sessionMiddleware);
-
-// ─── Member subdomain (member.<host>) — the whole customer portal lives here ─
-// Point a member.<domain> DNS record + Plesk Domain Alias at this same app
-// (no separate deploy needed) — everything below is host-based, not a second
-// copy of the app. Goal: customer traffic (home/track/calculate/shops/member)
-// and staff/admin traffic never share a host, so an old bookmark or typo on
-// the wrong side gets bounced, not served.
-//
-// Mounted BEFORE i18n/theme below (moved ahead of them deliberately) so those
-// two middlewares can read res.locals.isMemberSubdomain and pick a different
-// brand-new-visitor default for the customer portal (light/Lao) than for
-// staff (dark/Thai) — see the comments there.
-//
-// The main host's '/' bounces anonymous visitors to the customer subdomain
-// too (handled in the app.get('/', ...) route below, not the bounce list
-// here, since it needs the isMemberSubdomain branch as well) — staff sign in
-// via /login directly instead of the bare root. Deliberate: the bare domain
-// root shouldn't hand a login form to every random visitor or bot probing
-// it. Everything else customer-shaped bounces away from the main host
-// unconditionally (even for logged-in staff — they have their own internal
-// tools for these), which is what actually keeps the two hosts separate
-// instead of merely "separate when logged out."
-// Paths that pass through unprefixed on the subdomain — includes '/', the
-// customer home page, which IS a valid direct route there.
-const CUSTOMER_DIRECT_PATHS = ['/', '/home', '/track', '/calculate', '/buy', '/online', '/shops', '/api/public', '/member'];
-// Same set minus '/' — used on the main host, where '/' gets its own
-// host-aware handling below instead of a blind bounce (see app.get('/', ...)).
-const MAIN_HOST_BOUNCE_PATHS = CUSTOMER_DIRECT_PATHS.filter(p => p !== '/');
-const MEMBER_BARE_PATHS = [
-  '/register', '/verify', '/verify/resend', '/login', '/logout', '/forgot-password', '/reset-password',
-  '/profile', '/orders', '/account', '/quote-request', '/quote-requests', '/horoscope',
-];
-
-function isCustomerDirectPath(path) {
-  return CUSTOMER_DIRECT_PATHS.some(p => path === p || (p !== '/' && path.startsWith(p + '/')));
-}
-
-// Same prefix-match as isCustomerDirectPath above — an exact-only check here
-// missed every sub-path, e.g. a customer redirected to
-// /quote-requests/123/quotation (accept/reject a quote) or following a link to
-// /orders/SNG-.../sticker: neither equals a bare MEMBER_BARE_PATHS entry, so
-// neither got '/member' restored, and both fell through to the customer 404 —
-// even though the flash message just above it said the action had succeeded.
-function isMemberBarePath(path) {
-  return MEMBER_BARE_PATHS.some(p => path === p || path.startsWith(p + '/'));
-}
-
-function shouldBounceFromMainHost(path) {
-  return MAIN_HOST_BOUNCE_PATHS.some(p => path === p || path.startsWith(p + '/'));
-}
-
-app.use((req, res, next) => {
-  const host = req.get('host') || '';
-  const isMemberSubdomain = host.startsWith('member.');
-  const mainHost = isMemberSubdomain ? host.slice('member.'.length) : host;
-  const memberHost = isMemberSubdomain ? host : 'member.' + host;
-  res.locals.isMemberSubdomain = isMemberSubdomain;
-  res.locals.mainHost = mainHost;
-  res.locals.memberHost = memberHost;
-
-  if (isMemberSubdomain) {
-    if (isMemberBarePath(req.path)) {
-      // /login, /register, /profile, ... → the real routes live under /member.
-      req.url = '/member' + req.url;
-    } else if (!isCustomerDirectPath(req.path)) {
-      // Not a recognized customer path — could be a staff-only URL (e.g.
-      // /dashboard) or just a bad link. Route to something nothing will ever
-      // match so this falls through cleanly to the existing catch-all 404
-      // (rendered once every res.locals is populated) instead of bouncing to
-      // the main host — which would leak that a staff host exists — or, worse,
-      // actually reaching a real staff route and inheriting its own redirects.
-      req.url = '/__customer_not_found__';
+app.use(async (req,res,next) => {
+  if (!res.locals.isMemberSubdomain || !req.session.customer) return next();
+  try {
+    const {id,phone} = req.session.customer;
+    const [[account]] = await pool.query(
+      "SELECT id FROM customer_accounts WHERE id=? AND phone=? AND status='active' LIMIT 1",
+      [id,phone]);
+    if (!account || !phone) {
+      return req.session.destroy(err => err ? next(err) : res.redirect('/login'));
     }
-    // else: already a direct match (/, /track, /calculate, /shops, /member/*,
-    // /api/public/*) — these routes work unprefixed, no rewrite needed.
-
-    // memberController redirects (and requireCustomerLogin) hardcode
-    // '/member/...' targets — strip that prefix on the way out so the
-    // address bar stays on clean member.<host>/login-style URLs instead of
-    // round-tripping through /member/login and staying there.
-    const originalRedirect = res.redirect.bind(res);
-    res.redirect = (statusOrUrl, maybeUrl) => {
-      const hasStatus = typeof statusOrUrl === 'number';
-      const status = hasStatus ? statusOrUrl : null;
-      let url = hasStatus ? maybeUrl : statusOrUrl;
-      if (typeof url === 'string' && url.startsWith('/member')) {
-        url = url.slice('/member'.length) || '/';
-      }
-      return status ? originalRedirect(status, url) : originalRedirect(url);
-    };
-  } else if (shouldBounceFromMainHost(req.path)) {
-    // Main host never serves customer-facing routes, staff session or not —
-    // this is what makes the split real instead of just a logged-out default.
-    // Covers old /track links already printed on shipping stickers too.
-    return res.redirect(`//${memberHost}${req.originalUrl}`);
-  }
-
-  next();
+    next();
+  } catch (err) { next(err); }
 });
 
-// ─── i18n (Thai/Lao) ────────────────────────────────────────────────────────
 app.use(i18nMiddleware);
 
 // ─── Public portal light/dark theme toggle ───────────────────────────────────
@@ -360,6 +296,9 @@ app.use(async (req, res, next) => {
 });
 
 // Paths that must NOT be CSRF-protected (JSON APIs / external webhooks)
+// Parse bounded finance attachments only after authentication. CSRF then reads the body.
+app.post('/accounting/entries',requireLogin,financeGuard.post,slip);
+app.post('/accounting/entries/:id/edit',requireLogin,financeGuard.manage,slip);
 const CSRF_SKIP = ['/webhooks/', '/dev/webhook-sim/send'];
 
 app.use((req, res, next) => {
@@ -386,6 +325,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   const user = req.session.user || null;
   const role = user?.role || null;
+  const financeAccess=res.locals.financeAccess=permissions(user);
   res.locals.currentUser = user;
   res.locals.title = res.locals.title || 'sng logistics';
 
@@ -432,7 +372,7 @@ app.use((req, res, next) => {
     deleteCustomer:    has('admin','manager'),
     viewCustomerInfo:  has('admin','manager','dispatcher','customer_service'),
     // Financial visibility — accounting (บัญชี) is read-only for investor reporting
-    viewFinancials:    has('admin','manager','finance','accounting'),
+    viewFinancials: financeAccess.view,
     viewRevenue:       has('admin','manager','finance','accounting'),
     viewCostBreakdown: has('admin','manager','finance','accounting'),
     // Dispatch
@@ -447,8 +387,8 @@ app.use((req, res, next) => {
     manageFreight:         has('admin','manager','dispatcher','finance','staff'),
     collectFreightPayment: has('admin','manager','finance'),  // รับชำระเงิน — เข้มกว่า manageFreight
     // Expenses — accounting is read-only (view/export only, no add/delete)
-    addExpense:        has('admin','manager','finance','dispatcher','driver_support'),
-    deleteExpense:     has('admin','manager'),
+    addExpense: financeAccess.expense,
+    deleteExpense: financeAccess.manage,
     // ─── CRM ──────────────────────────────────────────────────────────────
     // View the CRM section in sidebar + access /crm routes
     viewCrm:           has('admin','manager','crm_admin','crm_supervisor','crm_agent',
@@ -488,9 +428,10 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
   if (req.method === 'POST' || req.path.startsWith('/orders')) {
     const orig = res.redirect.bind(res);
-    res.redirect = function(url) {
+    res.redirect = function(...args) {
+      const url = args.at(-1);
       console.log(`[REQ] ${req.method} ${req.path} → redirect to ${url}`);
-      return orig(url);
+      return orig(...args);
     };
     console.log(`[REQ] ${req.method} ${req.path} | body keys: ${Object.keys(req.body || {}).join(', ')}`);
   }
@@ -498,6 +439,23 @@ app.use((req, res, next) => {
 });
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
+
+const portal = express.Router();
+portal.use(shopsDirectoryRoutes, onlineProductsRoutes, horoscopeRoutes, memberRoutes, publicRoutes);
+portal.get('/track', tracking.trackLanding);
+portal.get('/track/:ref', tracking.trackOrder);
+portal.use((req,res) => res.status(404).render('customer/404', {layout:'customer/layout',title:'SNG Express'}));
+
+app.get('/', (req,res) => {
+  if (res.locals.isMemberSubdomain) {
+    return memberRoot(req, res);
+  }
+  return res.redirect(req.session?.user ? '/dashboard' : '/login');
+});
+// End customer requests here, including unrecognised paths and verbs.
+app.use((req,res,next) => req.customerPortal ? portal(req,res,next) : next());
+
+app.locals.revenueEnabled=false;
 app.use(authRoutes);
 app.use(dashboardRoutes);
 app.use(customersRoutes);
@@ -513,6 +471,10 @@ app.use(settingsRoutes);
 app.use(branchRoutes);  // ─ Branch Hub Network
 app.use(dispatchRoutes);
 app.use(partnerRoutes);  // ─ Partner Quotation System
+app.locals.fundingSources=fundingSources;
+app.locals.financeV2Enabled=false;
+app.get('/accounting/v2/:page?',(req,res)=>res.redirect(req.params.page==='trips'?'/accounting/trips'+(/^[1-9]\d*$/.test(req.query.trip_id)?'?trip_id='+Number(req.query.trip_id):''):'/accounting/overview'));
+app.use('/accounting', accountingRoutes);
 app.use('/expenses', expensesRoutes);
 app.use(spaceBookingRoutes); // ─ ร้านฝากส่ง (Space Booking)
 app.use(riderRoutes);        // ─ Rider Mode (last-mile delivery)
@@ -525,40 +487,6 @@ app.use(crmRoutes);          // ─ Omnichannel CRM
 
 app.use(shopsDirectoryRoutes);
 app.use(onlineProductsRoutes);
-app.use(horoscopeRoutes);
-app.use(memberRoutes);
-app.use(publicRoutes);
-
-// '/' needs its own host-aware handler rather than the blind bounce list
-// above: staff get the dashboard on either host; on the subdomain everyone
-// else gets forced into the member area (memberRoot sends a logged-in
-// customer on to their account, a logged-out one to /member/login) rather
-// than the public home page — the bare subdomain root should read as "you
-// need to be a member here," not a browsable marketing page; /home is still
-// reachable via the navbar/bottom-nav for anyone who wants the public
-// tools (track/calculate/shops) without logging in. On the main host
-// everyone else (regular customers who typed the bare domain, or anyone
-// probing it) gets bounced to the customer subdomain instead of ever seeing
-// a login form there — staff sign in via /login directly, which stays
-// reachable on the main host no matter what this route does.
-app.get('/', (req, res) => {
-  if (req.session?.user) return res.redirect('/dashboard');
-  if (res.locals.isMemberSubdomain) {
-    // Call memberRoot directly rather than res.redirect('/member?lang=lo') —
-    // the isMemberSubdomain res.redirect override above strips any target
-    // starting with '/member' down to whatever follows it (so clean
-    // /member/login-style URLs work), but '/member' alone has nothing after
-    // it but the query string, which would strip to a bare '?lang=lo' and
-    // redirect-loop back to '/'. No need to force session.lang here — the
-    // i18n middleware already defaults fresh customer-portal visitors to Lao
-    // (and leaves an already-chosen language alone), so this just hands off.
-    return memberRoot(req, res);
-  }
-  return res.redirect(`//${res.locals.memberHost}/`);
-});
-
-// Temporary DB Migration Route for Production
-import { exec } from 'child_process';
 app.post('/api/fix-db', (req, res) => {
   if (req.session?.user?.role !== 'admin') return res.status(404).send('Not found');
   const nodePath = process.execPath;
@@ -597,12 +525,6 @@ app.get('/system-manual/print', (req, res) => {
   });
 });
 
-// Tracking — public page, no auth required (QR code from sticker)
-app.get('/track', tracking.trackLanding);
-// :ref is an SNG job number or a purchase-agent quote number — one box,
-// either number, because the customer only has the quote number until a
-// shipment exists.
-app.get('/track/:ref', tracking.trackOrder);
 
 // Global 404 Handler
 app.use('*', (req, res) => {
@@ -616,7 +538,10 @@ app.use((err, req, res, next) => {
   if (err.code === 'EBADCSRFTOKEN') {
     console.error(`[CSRF ERROR] ${req.method} ${req.path} | Referrer: ${req.get('Referrer') || 'none'}`);
     req.session.flash = { type: 'error', message: 'Session หมดอายุ กรุณาลองใหม่' };
-    return res.redirect(req.get('Referrer') || '/orders/new');
+    if (res.locals.isMemberSubdomain) return res.status(403).send('Session expired. Reload this form.');
+    const ref = req.get('Referrer');
+    const target = ref && URL.canParse(ref) ? new URL(ref) : null;
+    return res.redirect(target?.origin === portals.staffOrigin ? target.href : '/orders/new');
   }
   return next(err);
 });
@@ -624,9 +549,10 @@ app.use((err, req, res, next) => {
 // Generic error handler — NEVER leak internal error details to client
 app.use((err, req, res, _next) => {
   console.error('[APP ERROR]', err);
+  const detail = err?.message || err?.code || err?.name || 'Unknown error';
   const userMessage = isProduction
     ? 'Internal Server Error'
-    : `Internal Server Error: ${err.message}`;
+    : `Internal Server Error: ${detail}`;
   res.status(500).send(userMessage);
 });
 
@@ -640,17 +566,26 @@ export default app;
 
 // ─── Socket.io Real-time Server ───────────────────────────────────────────────
 const httpServer = createServer(app);
-const socketOrigins = String(process.env.APP_ORIGIN || '')
-  .split(',').map(value => value.trim()).filter(Boolean);
 const io = new SocketIO(httpServer, {
+  serveClient: false,
   cors: {
-    origin: isProduction ? socketOrigins : true,
+    origin: portals.staffOrigin,
     methods: ['GET', 'POST'],
     credentials: true,
   },
   transports: ['polling'],  // WebSocket blocked by Apache proxy on Hostinger — use polling
 });
 
+io.engine.use((req,res,next) => {
+  if (!portals.staffSocket(req)) return res.writeHead(403).end();
+  // Engine.IO intercepts /socket.io/* before Express, including the CRM client.
+  if (req.method === 'GET' && req.url.split('?')[0] === '/socket.io/socket.io.js') {
+    res.setHeader('Content-Type','application/javascript; charset=utf-8');
+    return fs.createReadStream(path.join(__dirname,'../node_modules/socket.io/client-dist/socket.io.js'))
+      .on('error', () => { res.statusCode = 500; res.end(); }).pipe(res);
+  }
+  next();
+});
 io.engine.use(sessionMiddleware);
 io.use((socket, next) => {
   if (socket.request.session?.user) return next();
@@ -707,7 +642,7 @@ try {
   console.error('⚠️ [DB] Warning: DB initialization or worker startup failed:', err.message);
 }
 
-httpServer.listen(PORT, () => {
+httpServer.listen(...(localOnly ? [Number(PORT), '127.0.0.1'] : [PORT]), () => {
   console.log(`✅ SNG Logistics + CRM running at http://localhost:${PORT}`);
   console.log(`   NODE_ENV : ${process.env.NODE_ENV || 'development'}`);
   console.log(`   DB_HOST  : ${process.env.DB_HOST}`);

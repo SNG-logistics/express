@@ -56,13 +56,17 @@
     PLANNED:   { label: 'เริ่มโหลดสินค้า', icon: 'fa-boxes-stacked', color: 'from-indigo-500 to-blue-600' },
   };
 
-  const isLocked = ['COMPLETED','CANCELLED'].includes(trip.status);
+  const isOwner = currentUser?.role==='owner' && !!ownerVersion;
+  const isLocked = ['COMPLETED','CANCELLED','CLOSED'].includes(trip.status);
 %>
 
 
 <div class="max-w-7xl mx-auto space-y-5" x-data="{ addingOrders: false, editingTrip: false, cancelingTrip: false, retroAttaching: false }">
 
   <!-- ─── Exception Banner ──────────────────────────────────────────────────── -->
+  <% if(trip.status==='CANCELLED' && trip.notes){ %>
+    <div class="text-red-300 p-3 rounded-xl bg-red-500/10 whitespace-pre-wrap"><%=trip.notes%></div>
+  <% } %>
   <% if (totals.customs > 0 && !['COMPLETED','CANCELLED'].includes(trip.status)) { %>
   <div class="flex items-center gap-3 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
     <i class="fa-solid fa-stamp text-amber-400 flex-shrink-0"></i>
@@ -113,10 +117,10 @@
       </a>
 
       <!-- Quick edit -->
-      <% if (!isLocked && can.createTrip) { %>
+      <% if (isLocked ? isOwner : can.createTrip) { %>
       <button type="button" @click="editingTrip = !editingTrip"
         class="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-slate-300 hover:text-white text-sm flex items-center gap-2 transition-all">
-        <i class="fa-solid fa-pen"></i> แก้ไข
+        <i class="fa-solid fa-pen"></i> <%=isLocked?"แก้ไขรอบเก่า · Owner":"แก้ไข"%>
       </button>
       <% } %>
 
@@ -135,8 +139,8 @@
       </button>
       <% } %>
 
-      <!-- Cancel trip button — admin only, even if COMPLETED -->
-      <% if (can.cancelTrip && trip.status !== 'CANCELLED') { %>
+      <!-- Cancel trip button — admin only before departure -->
+      <% if (can.cancelTrip && !trip.settled_at && ['PLANNED','LOADING'].includes(trip.status)) { %>
       <button type="button" @click="cancelingTrip = true"
         class="px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-400 hover:bg-red-500/20 hover:text-red-300 text-sm flex items-center gap-2 transition-all font-semibold">
         <i class="fa-solid fa-ban"></i> ยกเลิกรอบรถ
@@ -209,7 +213,7 @@
     </div>
     <div class="glass-panel-dark p-4 rounded-2xl">
       <div class="text-[10px] text-slate-500 uppercase tracking-wider">ค่าขนส่งรวม</div>
-      <div class="text-xl font-black text-emerald-400 mt-1 font-mono">฿<%= totals.freight.toLocaleString() %></div>
+      <div class="text-xl font-black text-emerald-400 mt-1 font-mono">฿<%= totals.freight.toLocaleString() %><%if(totals.freightLak){%> · <%=totals.freightLak.toLocaleString()%> LAK<%}%></div>
     </div>
     <div class="glass-panel-dark p-4 rounded-2xl">
       <div class="text-[10px] text-slate-500 uppercase tracking-wider">COD รวม</div>
@@ -239,45 +243,14 @@
   </div>
   <% } %>
 
-  <!-- ─── Trip P&L (revenue incl. ร้านฝากส่ง, minus expenses) ─────────── -->
-  <% if (can.viewFinancials) { %>
-  <%
-    const expenseThb = Number(expensesSummary.THB || 0)
-      + Number(expensesSummary.LAK || 0) / rates.thb_lak
-      + Number(expensesSummary.USD || 0) * rates.usd_thb;
-    const revenueThb = totals.freight + totals.partnerRevenue;
-    const netThb = revenueThb - expenseThb;
-  %>
-  <div class="glass-panel-dark rounded-2xl overflow-hidden">
-    <div class="px-5 py-3 border-b border-white/8 text-sm font-bold text-white flex items-center gap-2">
-      <i class="fa-solid fa-scale-balanced text-indigo-400"></i>
-      กำไร-ขาดทุนรอบรถนี้ (คำนวณเป็นบาท)
-    </div>
-    <div class="grid grid-cols-2 md:grid-cols-4 divide-x divide-white/8">
-      <div class="p-4">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider">ค่าขนส่งออเดอร์</div>
-        <div class="text-lg font-black text-emerald-400 mt-1 font-mono">฿<%= totals.freight.toLocaleString(undefined,{maximumFractionDigits:0}) %></div>
-      </div>
-      <div class="p-4">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider">รายได้ร้านฝากส่ง</div>
-        <div class="text-lg font-black text-cyan-400 mt-1 font-mono">฿<%= totals.partnerRevenue.toLocaleString(undefined,{maximumFractionDigits:0}) %></div>
-        <div class="text-[10px] text-slate-500 mt-0.5">เก็บแล้ว ฿<%= totals.partnerCollected.toLocaleString(undefined,{maximumFractionDigits:0}) %></div>
-      </div>
-      <div class="p-4">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider">รายจ่ายรอบรถ</div>
-        <div class="text-lg font-black text-red-400 mt-1 font-mono">฿<%= expenseThb.toLocaleString(undefined,{maximumFractionDigits:0}) %></div>
-        <% if (expensesSummary.LAK > 0 || expensesSummary.USD > 0) { %>
-        <div class="text-[10px] text-slate-500 mt-0.5">แปลงจาก LAK/USD ตามเรทล่าสุด</div>
-        <% } %>
-      </div>
-      <div class="p-4 <%= netThb >= 0 ? 'bg-emerald-500/5' : 'bg-red-500/5' %>">
-        <div class="text-[10px] text-slate-500 uppercase tracking-wider">กำไรสุทธิ</div>
-        <div class="text-lg font-black <%= netThb >= 0 ? 'text-emerald-400' : 'text-red-400' %> mt-1 font-mono">
-          <%= netThb >= 0 ? '฿' : '-฿' %><%= Math.abs(netThb).toLocaleString(undefined,{maximumFractionDigits:0}) %>
-        </div>
-      </div>
-    </div>
-  </div>
+  <% if(locals.figures){ %>
+  <section class="glass-panel-dark rounded-2xl p-4">
+    <a class="text-cyan-400" href="/accounting/trips?trip_id=<%=trip.id%>">ต้นทุนและกำไรค่าขนส่งแยกสกุลเงิน →</a>
+    <p class="text-sm text-slate-400">เฉพาะออเดอร์ของรอบ · ยอดร้านฝากส่งแสดงแยกด้านล่าง</p>
+    <% for(const [unit,g] of Object.entries(figures.sums)){ %>
+      <div class="py-2"><b><%=unit%></b> · ค่าขนส่ง <%=pilotMoney(g.freight)%> · จ่าย <%=pilotMoney(g.cost)%> · กำไร / ขาดทุน <%=pilotMoney(g.freight-g.cost)%> · ต่อ กก. <%=g.perKg==null?'—':pilotMoney(g.perKg)%></div>
+    <% } %>
+  </section>
   <% } %>
 
   <!-- ─── Partner cargo on this trip (ร้านฝากส่ง) ──────────────────────── -->
@@ -323,7 +296,7 @@
   <% } %>
 
   <!-- ─── Quick Edit Panel (collapsible) ───────────────────────────── -->
-  <% if (!isLocked && can.createTrip) { %>
+  <% if (isLocked ? isOwner : can.createTrip) { %>
   <div x-show="editingTrip" x-cloak class="glass-panel-dark rounded-2xl overflow-hidden">
     <div class="px-5 py-3 border-b border-white/8 flex items-center justify-between">
       <div class="text-sm font-bold text-white flex items-center gap-2">
@@ -333,7 +306,11 @@
         <i class="fa-solid fa-xmark"></i>
       </button>
     </div>
-    <form method="POST" action="/trips/<%= trip.id %>/edit" class="p-4">
+    <form method="POST" action="/trips/<%= trip.id %>/<%=isLocked?'owner-edit':'edit'%>" class="p-4">
+      <% if(isLocked){ %>
+      <input type="hidden" name="version" value="<%=ownerVersion%>">
+      <label>เหตุผลที่แก้ไขรอบเก่า (ไม่เปิดรอบใหม่)<input name="reason" required maxlength="500" class="block w-full bg-slate-800 rounded-lg p-2 mb-3"></label>
+      <% } %>
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
         <div>
@@ -352,13 +329,14 @@
             class="w-full bg-slate-800 text-white text-sm rounded-lg border border-slate-700 px-3 py-2.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none appearance-none">
             <option value="NONGKHAI" <%= trip.border_checkpoint === 'NONGKHAI' ? 'selected' : '' %>>ด่านหนองคาย - ท่านาแล้ง</option>
             <option value="MUKDAHAN" <%= trip.border_checkpoint === 'MUKDAHAN' ? 'selected' : '' %>>ด่านมุกดาหาร - สะหวันนะเขต</option>
+            <option value="SAVANNAKHET" <%=trip.border_checkpoint==='SAVANNAKHET'?'selected':''%>>สะหวันนะเขต</option>
             <option value="CHONGMEK" <%= trip.border_checkpoint === 'CHONGMEK' ? 'selected' : '' %>>ด่านช่องเม็ก - วังเต่า</option>
             <option value="OTHER" <%= trip.border_checkpoint === 'OTHER' ? 'selected' : '' %>>ด่านอื่นๆ</option>
           </select>
         </div>
         <div>
           <label class="block text-[10px] text-slate-500 uppercase font-bold mb-1">น้ำหนักสูงสุด (กก.)</label>
-          <input type="number" name="max_weight" step="0.1" value="<%= trip.max_weight || '' %>"
+          <input type="number" name="max_weight" step="0.01" value="<%= trip.max_weight || '' %>"
             class="w-full bg-slate-800 text-white text-sm rounded-lg border border-slate-700 px-3 py-2.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none" placeholder="0">
         </div>
         <div>
@@ -581,7 +559,7 @@
               <span class="text-sm font-mono text-slate-300"><%= o.declared_weight ? Number(o.declared_weight).toFixed(1) + ' กก.' : '—' %></span>
             </td>
             <td class="px-5 py-3 text-right">
-              <span class="text-sm font-mono text-emerald-400">฿<%= Number(o.price_amount).toLocaleString() %></span>
+              <span class="text-sm font-mono text-emerald-400"><%=o.price_currency%> <%= Number(o.price_amount).toLocaleString() %></span>
             </td>
             <td class="px-5 py-3 text-right">
               <% if (o.cod_amount > 0) { %>
@@ -592,6 +570,18 @@
             </td>
             <td class="px-5 py-3 text-center">
               <div class="flex items-center justify-center gap-2">
+                <% if(isOwner && trip.status==='DEPARTED' && ['RETURNED','RETURN_TO_SENDER'].includes(o.status)){ %>
+                <details class="text-left"><summary class="text-amber-400 cursor-pointer">แก้คืนผู้ส่ง · Owner</summary>
+                  <form method="post" action="/trips/<%=trip.id%>/orders/<%=o.id%>/owner-restore" class="p-2 space-y-2">
+                    <input type="hidden" name="_csrf" value="<%=csrfToken%>">
+                    <input type="hidden" name="version" value="<%=ownerVersion%>">
+                    <input type="hidden" name="from" value="<%=o.status%>">
+                    <label class="block"><input type="checkbox" name="confirm" value="on_truck" required> ตรวจแล้วว่า <%=o.job_no%> ยังอยู่บนรถ</label>
+                    <input name="reason" required maxlength="500" placeholder="เหตุผลที่แก้ไข" class="block bg-slate-800 p-2 rounded-lg">
+                    <button class="text-amber-400">แก้เป็นขึ้นรถแล้ว</button>
+                  </form>
+                </details>
+                <% } %>
                 <!-- WH Receive button -->
                 <% if (o.status === 'ARRIVED_BORDER_WH') { %>
                 <form method="POST" action="/orders/<%= o.id %>/at-dest" class="inline">
@@ -622,7 +612,7 @@
           <tr>
             <td colspan="4" class="px-5 py-3 text-xs text-slate-500 font-semibold uppercase">รวมทั้งหมด</td>
             <td class="px-5 py-3 text-right text-sm font-bold text-white font-mono"><%= totals.weight.toFixed(1) %> กก.</td>
-            <td class="px-5 py-3 text-right text-sm font-bold text-emerald-400 font-mono">฿<%= totals.freight.toLocaleString() %></td>
+            <td class="px-5 py-3 text-right text-sm font-bold text-emerald-400 font-mono">฿<%= totals.freight.toLocaleString() %><%if(totals.freightLak){%> · <%=totals.freightLak.toLocaleString()%> LAK<%}%></td>
             <td class="px-5 py-3 text-right text-sm font-bold text-amber-400 font-mono">฿<%= totals.cod.toLocaleString() %></td>
             <td></td>
           </tr>
@@ -716,7 +706,7 @@
             </td>
             <td class="px-5 py-3 text-center">
               <% if (currentUser && ['owner','admin','manager'].includes(currentUser.role)) { %>
-                <form action="/expenses/<%= exp.id %>/delete?return_to=trip" method="POST" onsubmit="return confirm('ยืนยันลบรายการรายจ่ายนี้?');" class="inline">
+                <form action="/expenses/<%= exp.id %>/delete?return_to=trip" method="POST" class="inline">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                   <button type="submit" class="text-slate-500 hover:text-red-400 p-1.5 transition-colors">
                     <i class="fa-solid fa-trash text-xs"></i>
@@ -831,11 +821,11 @@
   <div class="h-24 md:hidden"></div>
 
   <!-- ─── Cancel Trip Modal (Admin Only) ─────────────────────────────────── -->
-  <% if (can.cancelTrip && trip.status !== 'CANCELLED') { %>
+  <% if (can.cancelTrip && !trip.settled_at && ['PLANNED','LOADING'].includes(trip.status)) { %>
   <div x-show="cancelingTrip" x-cloak
        class="fixed inset-0 z-[200] flex items-center justify-center p-4"
        style="background: rgba(0,0,0,0.75); backdrop-filter: blur(6px);">
-    <div class="w-full max-w-md bg-slate-900 border border-red-500/30 rounded-2xl shadow-2xl overflow-hidden"
+    <div class="w-full max-w-md bg-slate-900 border border-red-500/30 rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto"
          @click.outside="cancelingTrip = false">
       <!-- Header -->
       <div class="px-6 py-4 border-b border-red-500/20 flex items-center gap-3 bg-red-500/5">
@@ -851,29 +841,24 @@
         </button>
       </div>
       <!-- Body -->
-      <form method="POST" action="/trips/<%= trip.id %>/cancel">
+      <form method="POST" action="/trips/<%= trip.id %>/cancel" onsubmit="return this.elements.cancel_mode.value !== 'all' || confirm('ยืนยันยกเลิกพัสดุทั้งหมดพร้อมรอบรถหรือไม่?')">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <div class="px-6 py-5 space-y-4">
-          <!-- Warning box -->
-          <div class="flex items-start gap-3 p-3 rounded-xl bg-amber-500/8 border border-amber-500/20">
-            <i class="fa-solid fa-triangle-exclamation text-amber-400 mt-0.5 flex-shrink-0"></i>
-            <div class="text-xs text-amber-300 leading-relaxed">
-              การยกเลิกจะ <strong>คืนออเดอร์ทั้งหมด <%= tripOrders.length %> รายการ</strong>
-              กลับสู่สถานะ<br>
-              <% if (trip.direction === 'LA_TO_TH') { %>
-                <span class="font-mono font-bold text-white">รับคลังลาว (RECEIVED_WH_LA)</span>
-              <% } else { %>
-                <span class="font-mono font-bold text-white">รับคลังไทย (RECEIVED_WH_TH)</span>
-              <% } %>
-              <br>และจะ<strong>บันทึก log</strong>การยกเลิกทุกรายการ
-            </div>
-          </div>
-          <!-- Cancel reason -->
+          <input type="hidden" name="expected_orders" value="<%=tripOrders.map(o=>Number(o.id)).sort((a,b)=>a-b).join(',')%>">
+          <fieldset class="space-y-3 text-sm text-white">
+            <legend>จัดการพัสดุ <%=tripOrders.length%> รายการ</legend>
+            <label class="block"><input type="radio" name="cancel_mode" value="return" checked> ยกเลิกเฉพาะรอบรถ คืนพัสดุเข้าคลังต้นทาง</label>
+            <% if(tripOrders.length){ %>
+            <label class="block text-red-300"><input type="radio" name="cancel_mode" value="all"> ยกเลิกรอบรถและพัสดุทั้งหมด <%=tripOrders.length%> รายการ</label>
+            <p class="text-xs text-slate-300">หากต้องการยกเลิกเพียงชิ้นเดียว ให้เปิดเลขออเดอร์นั้น</p>
+            <% } %>
+            <p class="text-xs text-amber-300">ระบบเก็บประวัติไว้และไม่คืนเงินอัตโนมัติ</p>
+          </fieldset>          <!-- Cancel reason -->
           <div>
             <label class="block text-[10px] text-slate-400 uppercase font-bold mb-1.5">
-              เหตุผลการยกเลิก <span class="text-slate-600 normal-case font-normal">(ไม่บังคับ)</span>
+              เหตุผลการยกเลิก *
             </label>
-            <input type="text" name="cancel_reason" placeholder="เช่น รถเสีย, รอเอกสาร, ทดสอบระบบ..."
+            <input type="text" name="cancel_reason" required maxlength="200" placeholder="เช่น รถเสีย, รอเอกสาร, ทดสอบระบบ..."
               class="w-full bg-slate-800 text-white text-sm rounded-xl border border-slate-700 px-3 py-2.5
                      focus:ring-1 focus:ring-red-500 focus:border-red-500 focus:outline-none placeholder-slate-600">
           </div>

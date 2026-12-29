@@ -1,18 +1,10 @@
+import {financeGuard} from '../middleware/financePolicy.js'
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
-import { requireAnyRole } from '../middleware/auth.js';
 import * as expensesController from '../controllers/expensesController.js';
 
 const router = express.Router();
-
-// Role configuration
-// Admins, Managers, and Finance can access everything
-// accounting (บัญชี) is read-only: view + export for investor reporting, no add/delete
-// Drivers, Dispatchers can ADD expenses (for trips) but maybe shouldn't see Capital expenses
-// (owner passes every guard via the wildcard in requireRole.)
-const ROLES_EXPENSES_VIEW = ['admin', 'manager', 'finance', 'accounting'];
-const ROLES_EXPENSES_ADD  = ['admin', 'manager', 'finance', 'dispatcher', 'driver_support'];
 
 // Configure Multer for receipt uploads
 const storage = multer.diskStorage({
@@ -44,24 +36,24 @@ const upload = multer({
 });
 
 // View Dashboard / List
-router.get('/', requireAnyRole(ROLES_EXPENSES_VIEW), expensesController.index);
+router.get('/', financeGuard.view, expensesController.index);
 
 // Export Excel (CSV)
-router.get('/export', requireAnyRole(ROLES_EXPENSES_VIEW), expensesController.exportExcel);
+router.get('/export', financeGuard.view, expensesController.exportExcel);
 
 // Print Report (A4 PDF/Paper layout)
-router.get('/print', requireAnyRole(ROLES_EXPENSES_VIEW), expensesController.printReport);
+router.get('/print', financeGuard.view, expensesController.printReport);
 
 // P&L Profit and Loss Report
-router.get('/pl', requireAnyRole(ROLES_EXPENSES_VIEW), expensesController.plReport);
+router.get('/pl', financeGuard.view, expensesController.plReport);
 
 // Create Expense Form
-router.get('/new', requireAnyRole(ROLES_EXPENSES_ADD), expensesController.newExpense);
+router.get('/new', financeGuard.expense, expensesController.newExpense);
 
 // Save Expense
-router.post('/create', requireAnyRole(ROLES_EXPENSES_ADD), upload.single('receipt_image'), expensesController.create);
+router.post('/create', financeGuard.expense, upload.single('receipt_image'), expensesController.create);
 
 // Delete Expense
-router.post('/:id/delete', requireAnyRole(['admin', 'manager']), expensesController.destroy);
+router.post('/:id/delete', financeGuard.manage, expensesController.destroy);
 
 export default router;

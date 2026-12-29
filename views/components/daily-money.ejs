@@ -1,0 +1,53 @@
+<link rel="stylesheet" href="/css/daily-money.css">
+<% const actions={invest:'ลงเงิน',receive:'รับค่าส่ง',pay:'จ่ายเงิน',advance:'เบิกไปถือ',return:'คืนเงิน'}; %>
+<div class="daily">
+<% if(canWrite){ %>
+<form id="daily-money" action="/accounting/daily" method="post" data-admin="<%=daily.direct%>">
+<input type="hidden" name="_csrf" value="<%=csrfToken%>">
+<input type="hidden" name="requestId" value="<%=daily.requestId%>">
+<input type="hidden" name="currency">
+<div class="dm-pick">
+<% for(const [key,txt] of Object.entries(actions)){ %>
+<label><input type="radio" name="mode" value="<%=key%>" <%=key==='pay'?'checked':''%>><span><%=txt%></span></label>
+<% } %>
+</div>
+<div class="dm-grid">
+<label id="who-label"><span>ใครจ่าย</span><input name="person" list="known-people" placeholder="เช่น พี่เก่ง" maxlength="60" required autocomplete="off"></label>
+<datalist id="known-people">
+<% for(const p of new Set([...wallets.filter(w=>w.code?.startsWith('ADV_')).map(w=>w.name.replace(/^เงินที่ | ถือ$/g,'')),...daily.recent.filter(r=>['INCOME','EXPENSE'].includes(r.entry_type)).map(r=>r.counterparty)].filter(Boolean))){ %><option value="<%=p%>"></option><% } %>
+</datalist>
+<label>เท่าไหร่ <span id="dm-unit"></span><input type="number" name="amount" placeholder="0.00" inputmode="decimal" step="0.01" min="0.01" max="9999999999.99" required></label>
+<label><span id="dm-source">ใช้เงินจากไหน</span>
+<select name="wallet" required><option value="">เลือกกระเป๋าเงิน</option>
+<% for(const w of wallets){ %><option value="<%=w.id%>" data-held="<%=w.code?.startsWith('ADV_')?'yes':'no'%>" data-unit="<%=w.currency%>" data-state="<%=cycles.find(c=>c.currency===w.currency)?.state||''%>" data-name="<%=w.name%>"><%=w.name%> · <%=fmt(w.current_balance)%> <%=w.currency%></option><% } %>
+</select></label>
+<label id="dm-dest">คืนเข้าที่ไหน<select name="destination" required><option value="">เลือกบัญชีรับคืน</option>
+<% for(const w of wallets.filter(w=>!w.code?.startsWith('ADV_'))){ %><option data-unit="<%=w.currency%>" value="<%=w.id%>"><%=w.name%> · <%=w.currency%></option><% } %></select></label>
+<label><span id="dm-purpose">จ่ายค่าอะไร</span><input name="title" required maxlength="120" placeholder="เช่น ค่าน้ำมัน"></label>
+<label id="dm-category">ใช้เรื่องไหน<select name="category"><option value="ADMIN">ทั่วไป / ออฟฟิศ</option><option value="TRIP">เที่ยวรถ</option><option value="CAPITAL">ซื้อของเข้าบริษัท / ลงทุน</option></select></label>
+<label id="dm-trip">เที่ยวไหน<select name="trip" required><option value="">เลือกเที่ยวรถ</option><% for(const t of daily.trips){ %><option value="<%=t.id%>"><%=t.trip_no%></option><% } %></select></label>
+<label id="dm-group">ใช้เงินส่วนไหน<select name="subtype" required><option value="">เลือกงบที่ใช้</option><% for(const [key,label] of Object.entries(daily.groups)){ %><option value="<%=key%>"><%=label%></option><% } %></select></label>
+<label>วันไหน<input type="date" name="date" required value="<%=today%>" max="<%=today%>"></label>
+</div>
+<p id="dm-help" role="status"></p>
+<a id="dm-link" hidden>ไปดูคำขอ</a>
+<button id="dm-save" type="submit" disabled>เช็กยอดแล้วกดยืนยัน</button>
+</form>
+<script src="/js/daily-money.js" defer></script>
+<% } %>
+<details class="dm-list">
+<summary>ดูว่าใครลง ใครจ่าย ใครเบิก · ล่าสุด <%=daily.recent.length%> รายการ</summary>
+<% if(daily.recent.length){ %><input id="dm-search" type="search" placeholder="หาชื่อคน ชื่อรายการ หรือกระเป๋า" aria-label="ค้นหารายการล่าสุด"><% } else { %><p>ยังไม่มีรายการ</p><% } %>
+<% for(const r of daily.recent){
+const moved=r.entry_type==='TRANSFER_OUT', earn=r.entry_type==='INCOME';
+const verb=moved?'ย้ายเงิน':earn?(r.category==='CAPITAL_IN'?'ลงเงิน':'รับเงิน'):'จ่ายเงิน';
+%>
+<a class="dm-line" href="/accounting/history?entry=<%=r.id%>">
+<div><b><%=moved ? (r.description||r.title) : (r.counterparty||'ไม่ระบุชื่อ')+' · '+verb+' · '+r.title%></b>
+<small><%=r.day%> · <%=earn?'เข้า':'จาก'%> <%=r.wallet_name%><%=moved?' → '+r.counterparty:''%><%=r.trip_no?' · '+r.trip_no:''%> · คนลงยอด <%=r.recorder||'–'%></small></div>
+<b class="<%=moved?'move':earn?'in':'out'%>"><%=moved?'↔':earn?'+':'−'%> <%=fmt(r.amount)%> <%=r.currency%></b>
+</a><% } %>
+<p hidden id="dm-none">ไม่เจอในรายการล่าสุด ลองดูในสมุดบัญชี</p>
+</details>
+<% if(!canWrite){ %><script src="/js/daily-money.js" defer></script><% } %>
+</div>

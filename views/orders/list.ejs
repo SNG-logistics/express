@@ -18,7 +18,7 @@
     'RIDER_ASSIGNED':'ไรเดอร์รับงาน','OUT_FOR_DELIVERY':'กำลังส่ง',
     'DELIVERED':'ส่งสำเร็จ','DELIVERY_FAILED':'ส่งไม่สำเร็จ',
     'COD_COLLECTED':'เก็บ COD แล้ว','COD_REMITTED':'โอน COD แล้ว',
-    'RETURN_TO_SENDER':'คืนผู้ส่ง','CLOSED':'ปิดงาน',
+    'CANCELLED':'ยกเลิก','RETURN_TO_SENDER':'คืนผู้ส่ง','CLOSED':'ปิดงาน',
   };
   const STATUS_CSS = {
     'NEW':'new','RECEIVED_WH_TH':'received','RECEIVED_WH_LA':'received',
@@ -28,7 +28,7 @@
     'BRANCH_TRANSFER':'transit','BRANCH_RECEIVED':'warehouse','RIDER_ASSIGNED':'delivery',
     'OUT_FOR_DELIVERY':'delivery','DELIVERED':'completed','DELIVERY_FAILED':'failed',
     'COD_COLLECTED':'completed','COD_REMITTED':'completed',
-    'RETURN_TO_SENDER':'failed','CLOSED':'closed',
+    'CANCELLED':'failed','RETURN_TO_SENDER':'failed','CLOSED':'closed',
   };
   const PULSE = ['CUSTOMS_HOLD','OUT_FOR_DELIVERY'];
   const currentStatus = query?.status || '';
@@ -214,7 +214,9 @@
 
             <%# Price / COD %>
             <td class="text-right">
-              <div class="font-bold text-white text-sm">฿<%= Number(o.price_amount || 0).toLocaleString() %></div>
+              <div class="font-bold text-white text-sm"><%=o.price_currency%> <%= Number(o.price_amount || 0).toLocaleString() %></div>
+              <% if(locals.revenueEnabled && o.trip_id && locals.userRole && ['owner','admin','manager','finance','accounting'].includes(userRole)){%>
+              <a class="text-cyan-400 text-xs" href="/accounting/v2/<%=userRole==='accounting'?'history':'entry'%>?order_id=<%=o.id%>"><%=o.revenue && o.revenue.trip_id===o.trip_id?'รอจับคู่/รับ '+Number(o.revenue.due).toLocaleString()+' '+o.revenue.currency:'ตรวจยอดรอรับ'%> →</a><%}%>
               <% if (Number(o.cod_amount) > 0) { %>
               <div class="text-[10px] text-amber-400 font-semibold mt-0.5">COD ฿<%= Number(o.cod_amount).toLocaleString() %></div>
               <% } %>

@@ -300,7 +300,7 @@ async function run() {
 
 run()
   .catch(err => {
-    console.error('\n[FATAL] ไม่สามารถเชื่อมต่อ Database:', err.message);
+    console.error('\n[FATAL] ไม่สามารถเชื่อมต่อ Database:', err?.message || err?.code || err?.name || err);
     console.error('→ ตรวจสอบ .env และ MySQL server ว่าทำงานอยู่\n');
     process.exitCode = 1;
   })

@@ -66,7 +66,7 @@ router.get('/settings/member', requireLogin, requireRole('admin', 'manager', 'st
 // ─── Shipping Rate (Admin only) ───────────────────────────────────────────────
 router.get('/settings/rates', requireLogin, requireRole('admin'), settings.showRates);
 router.post('/settings/rates', requireLogin, requireRole('admin'), settings.createRate);
-router.post('/settings/rates/:id/delete', requireLogin, requireRole('admin'), settings.deleteRate);
+router.post('/settings/rates/:id/delete', requireLogin, requireRole('owner'), settings.deleteRate);
 
 // ─── Exchange Rate Manager (Admin / Manager) ──────────────────────────────────
 router.post('/settings/exchange-rate', requireLogin, requireRole(['admin','manager']), settings.setExchangeRate);

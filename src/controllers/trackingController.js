@@ -37,12 +37,11 @@ function emptyView(res, { error = null, title = null } = {}) {
 
 /**
  * The Thai leg for a quotation: its customer-visible stages plus the box counts.
- * Product name is included (it is the customer's own goods); price, deposit and
- * supplier details are not — those live behind the member login.
+ * Product details and payment information stay inside the authenticated portal.
  */
 async function loadSupplierLeg(quotationId) {
   const [[quotation]] = await pool.query(
-    `SELECT id, quote_no, product_name, desired_qty, status, created_at, updated_at
+    `SELECT id, quote_no, status, created_at, updated_at
      FROM partner_quotations WHERE id = ?`,
     [quotationId]
   );
@@ -88,7 +87,7 @@ export async function trackOrder(req, res) {
     // Internal notes stay internal even on a page that needs no login.
     const [logs] = order
       ? await pool.query(
-          `SELECT to_status, action_at, note
+          `SELECT to_status, action_at
            FROM order_status_logs
            WHERE order_id = ?
              AND note NOT LIKE '%[EXCEPTION]%'
@@ -100,7 +99,9 @@ export async function trackOrder(req, res) {
 
     res.render('customer/track', {
       ...emptyView(res),
-      order,
+      // Public tracking never exposes names, locations, COD, or shipment contents.
+      order: order ? {job_no: order.job_no, direction: order.direction, status: order.status,
+        created_at: order.created_at, updated_at: order.updated_at} : null,
       logs,
       timeline: order ? buildTrackingTimeline(logs, order) : [],
       quotation: supplier?.quotation || null,

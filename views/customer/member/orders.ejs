@@ -19,6 +19,13 @@
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
             <div>
               <div class="tracking-job"><%= order.job_no %></div>
+              <% if (order.price_amount != null) { %>
+              <div><%= lang==='lo' ? 'ຄ່າຂົນສົ່ງ' : 'ค่าขนส่ง' %> ฿<%= Number(order.price_amount).toLocaleString('en-US',{minimumFractionDigits:2}) %>
+                · <%= ({ORIGIN:lang==='lo'?'ຕົ້ນທາງ':'ต้นทาง',DESTINATION:lang==='lo'?'ປາຍທາງ':'ปลายทาง',MONTHLY_BILL:lang==='lo'?'ລາຍເດືອນ':'รายเดือน'})[order.payment_method] || '–' %>
+              </div>
+              <% } if (Number(order.cod_amount)>0) { %>
+              <div>COD ฿<%= Number(order.cod_amount).toLocaleString('en-US',{minimumFractionDigits:2}) %></div>
+              <% } %>
               <div style="font-size: 0.8rem; color: var(--portal-text-dim); margin-top: 0.2rem;">
                 <span><%= dirFlags %></span> <%= dirLabel %>
               </div>

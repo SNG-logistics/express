@@ -1,3 +1,4 @@
+import { cancelOrder } from '../services/parcelCancellation.js';
 /**
  * src/routes/orders.js — Order routes with role-based access control
  *
@@ -47,6 +48,7 @@ router.get('/api/customers/search',      requireLogin, requireRole(ROLES_READ), 
 router.get('/api/customers/lookup',      requireLogin, requireRole(ROLES_READ), customers.phoneLookup);  // ?phone=0812345678
 
 // ─── Order creation (must be BEFORE /orders/:id) ────────────────────────────
+router.get('/api/orders/rates', requireLogin, requireRole(ROLES_ORDER_WRITE), orders.activeRates);
 router.get('/orders/new',     requireLogin, requireRole(ROLES_ORDER_WRITE), orders.showCreate);
 router.post('/orders',        requireLogin, requireRole(ROLES_ORDER_WRITE),
   upload.single('parcel_image'), orders.create);
@@ -141,6 +143,7 @@ router.post('/orders/:id/close',
   requireLogin, requireRole(ROLES_CLOSE_ORDER),
   orders.closeOrder);
 
+router.post('/orders/:id/cancel', requireLogin, requireRole(['admin']), cancelOrder);
 // Delete order — OWNER ONLY, permanent (test-data cleanup; not for production use)
 router.post('/orders/:id/delete',
   requireLogin, requireRole(['owner']),

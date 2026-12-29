@@ -31,6 +31,7 @@ export const ORDER_STATUS = {
   COD_COLLECTED:     'COD_COLLECTED',
   COD_REMITTED:      'COD_REMITTED',
   RETURN_TO_SENDER:  'RETURN_TO_SENDER',
+  CANCELLED:         'CANCELLED',
   CLOSED:            'CLOSED',
 };
 
@@ -98,6 +99,7 @@ export const ORDER_STATUS_LABELS = {
   [ORDER_STATUS.COD_COLLECTED]:     { label: 'เก็บ COD แล้ว',     cssClass: 'completed' },
   [ORDER_STATUS.COD_REMITTED]:      { label: 'โอน COD แล้ว',     cssClass: 'completed' },
   [ORDER_STATUS.RETURN_TO_SENDER]:  { label: 'คืนผู้ส่ง',          cssClass: 'failed' },
+  [ORDER_STATUS.CANCELLED]: { label: 'ยกเลิก', cssClass: 'failed' },
   [ORDER_STATUS.CLOSED]:            { label: 'ปิดงาน',             cssClass: 'closed' },
 };
 

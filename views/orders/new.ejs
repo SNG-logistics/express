@@ -434,14 +434,14 @@
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
             ประเภทบริการ <span class="text-red-400">*</span>
           </label>
-          <select name="service_type" x-model="serviceType" @change="calcPrice()"
+          <select name="service_type" x-ref="rateSelect" x-model="serviceType" @change="calcPrice()"
             class="w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white focus:outline-none focus:border-cyan-500/50 transition-all">
             <option value="">-- เลือกประเภทบริการ --</option>
             <% if (shippingRates && shippingRates.length > 0) { %>
               <% shippingRates.forEach(r => { %>
               <option value="<%= r.id %>" data-price="<%= r.price %>" data-label="<%= r.name %>"
                 <%= draft?.service_type == r.id ? 'selected' : '' %>>
-                <%= r.name %>
+                <%= r.name %><% if (Number(r.price_per_kg)>0) { %> · <%= Number(r.price) ? Number(r.price)+' บาท + ' : '' %><%= Number(r.price_per_kg) %> บาท/กก. · <%= Number(r.max_weight) ? 'ไม่เกิน '+Number(r.max_weight)+' กก.' : 'ไม่จำกัดน้ำหนัก' %><% } %>
               </option>
               <% }) %>
             <% } else { %>
@@ -450,6 +450,12 @@
             <option value="economy">Economy (−20%)</option>
             <% } %>
           </select>
+          <p x-show="!shippingRates.some(r=>Number(r.price_per_kg)>0 && !Number(r.max_weight))" class="mt-2 text-sm text-amber-300">ยังไม่มีเรทต่อกิโลกรัมแบบไม่จำกัดน้ำหนัก</p>
+          <% if (['owner','admin'].includes(locals.userRole)) { %>
+            <a href="/settings/rates" target="_blank" rel="noopener" class="inline-block mt-2 text-sm text-cyan-300 underline">+ เพิ่มเรทตามน้ำหนัก (เปิดแท็บใหม่)</a>
+          <% } %>
+          <button type="button" @click="reloadRates()" class="mt-2 text-sm text-cyan-300 underline">โหลดเรทล่าสุด</button>
+          <p role="status" class="text-xs text-slate-300" x-text="rateStatus"></p>
         </div>
 
         <!-- Item Description (NEW) -->
@@ -478,7 +484,7 @@
               <div class="relative">
                 <input type="number" name="declared_weight" x-model.number="weight"
                   @input="calcVol(); calcPrice();" @change="calcVol(); calcPrice();"
-                  step="0.1" min="0.1" max="9999"
+                  step="0.01" min="0.01" max="9999"
                   :class="errors.declared_weight ? 'border-red-500/50' : 'border-white/10'"
                   class="w-full px-4 py-3 rounded-xl border bg-white/5 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/50 transition-all pr-14"
                   placeholder="0.0"
@@ -619,7 +625,7 @@
           <div class="relative">
             <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500">฿</span>
             <input type="number" name="price_amount" x-model.number="freightPrice"
-              step="1" min="0" required
+              step="0.01" min="0" required
               :class="[
                 errors.price_amount ? 'border-red-500/50' : freightPrice > 0 ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-white/10 bg-white/5',
               ]"
@@ -1028,7 +1034,7 @@ function orderWizard() {
     calcVol() {
       const w = Number(this.dimW), h = Number(this.dimH), d = Number(this.dimD);
       if (w > 0 && h > 0 && d > 0) {
-        this.volWeight = Math.round((w * h * d / 5000) * 100) / 100;
+        this.volWeight = Number((w * h * d / 5000).toFixed(2));
       } else {
         this.volWeight = 0;
       }
@@ -1038,22 +1044,42 @@ function orderWizard() {
         : 0;
     },
 
+    rateStatus: '',
+    async reloadRates() {
+      try {
+        const response = await fetch('/api/orders/rates', {cache:'no-store'});
+        if (!response.ok) throw Error();
+        const rates = await response.json();
+        const options = rates.map(r => {
+          const base = Number(r.price) ? Number(r.price)+' บาท + ' : '';
+          const cap = Number(r.max_weight) ? 'ไม่เกิน '+Number(r.max_weight)+' กก.' : 'ไม่จำกัดน้ำหนัก';
+          return new Option(r.name+(Number(r.price_per_kg)>0 ? ' · '+base+Number(r.price_per_kg)+' บาท/กก. · '+cap : ''),r.id);
+        });
+        const selected = String(this.serviceType);
+        this.shippingRates = rates;
+        this.$refs.rateSelect.replaceChildren(new Option('-- เลือกประเภทบริการ --',''), ...options);
+        this.serviceType = rates.some(r=>String(r.id)===selected) ? selected : '';
+        this.$refs.rateSelect.value = this.serviceType;
+        this.calcPrice();
+        this.rateStatus = 'โหลดแล้ว '+rates.length+' เรท';
+      } catch { this.rateStatus = 'โหลดเรทไม่สำเร็จ กรุณาลองอีกครั้ง'; }
+    },
     calcPrice() {
-      if (!this.serviceType) return;
+      if (!this.serviceType) {
+        this.freightPrice = 0;
+        this.serviceLabel = this.priceSource = '';
+        return;
+      }
       const rate = this.shippingRates.find(r => String(r.id) === String(this.serviceType));
       if (!rate) return;
       this.serviceLabel = rate.name;
-      this.calcLoading  = true;
-      setTimeout(() => {
         // Use chargeable weight if rate has per-kg multiplier, else flat
         let price = Number(rate.price);
         if (rate.price_per_kg && this.chargeableWeight > 0) {
           price = price + (Number(rate.price_per_kg) * this.chargeableWeight);
         }
-        this.freightPrice = Math.round(price);
+        this.freightPrice = Number(price.toFixed(2));
         this.priceSource  = `คำนวณจาก ${rate.name}`;
-        this.calcLoading  = false;
-      }, 150);
     },
 
     previewImage(event) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const [appSource, memberController, publicRoutes, navbar] = await Promise.all([
-  readFile(new URL('../../src/app.js', import.meta.url), 'utf8'),
+  Promise.all(['app.js','middleware/portalHosts.js'].map(f=>readFile(new URL('../../src/'+f,import.meta.url),'utf8'))).then(parts=>parts.join('\n')),
   readFile(new URL('../../src/controllers/memberController.js', import.meta.url), 'utf8'),
   readFile(new URL('../../src/routes/public.js', import.meta.url), 'utf8'),
   readFile(new URL('../../views/customer/navbar.ejs', import.meta.url), 'utf8'),

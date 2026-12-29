@@ -1,3 +1,5 @@
+import {financeGuard} from '../middleware/financePolicy.js'
+import {correct} from '../controllers/ownerTrip.js';
 import { Router } from 'express';
 import * as trips from '../controllers/tripsController.js';
 import {
@@ -16,7 +18,7 @@ const router = Router();
 router.get('/trips',                    requireLogin, requireRole(ROLES_READ),          trips.list);
 router.get('/trips/new',                requireLogin, requireRole(ROLES_DISPATCHER),    trips.showCreate);
 router.post('/trips',                   requireLogin, requireRole(ROLES_DISPATCHER),    trips.create);
-router.post('/trips/:id/settle',        requireLogin, requireRole(ROLES_FINANCE),       trips.settleTrip);
+router.post('/trips/:id/settle',        requireLogin, financeGuard.post,       trips.settleTrip);
 
 // Specific routes BEFORE generic :id route
 router.post('/trips/:id/update-status', requireLogin, requireRole(ROLES_DISPATCHER),   trips.updateStatus);
@@ -25,10 +27,12 @@ router.post('/trips/:id/orders',        requireLogin, requireRole(ROLES_DISPATCH
 // tighter than the normal attach above: admin/manager only, not dispatcher.
 router.post('/trips/:id/orders/retroactive', requireLogin, requireRole(ROLES_MANAGE), trips.retroactiveAttachOrders);
 router.get('/trips/:id/manifest',       requireLogin, requireRole(ROLES_READ),          trips.printManifest);
-router.get('/trips/:id/expenses/print', requireLogin, requireRole(ROLES_FINANCE),       trips.printExpenses);
+router.get('/trips/:id/expenses/print', requireLogin, financeGuard.post,       trips.printExpenses);
 
 router.post('/trips/:id/orders/:orderId/detach', requireLogin, requireRole(ROLES_DISPATCHER), trips.detachOrder);
 
+router.post('/trips/:id/owner-edit',requireLogin,financeGuard.owner,correct);
+router.post('/trips/:id/orders/:orderId/owner-restore',requireLogin,financeGuard.owner,correct);
 router.post('/trips/:id/edit',          requireLogin, requireRole(ROLES_DISPATCHER),   trips.quickEdit);
 
 // ─── Cancel trip: admin only ──────────────────────────────────────────────────

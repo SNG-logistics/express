@@ -1,3 +1,7 @@
+import {activeExpense,tripFigures,excludedOrders} from '../services/books053.js'
+import {tripVersion,lockedTrip} from './ownerTrip.js';
+import { checkAssignment } from '../services/tripLoading.js';
+import { cancelParcel, cancellationReason } from '../services/parcelCancellation.js';
 /**
  * src/controllers/tripsController.js — v2
  *
@@ -15,6 +19,8 @@ import pool from '../config/db.js';
 import { transitionOrder, withTransaction, WorkflowError } from '../services/orderWorkflowService.js';
 import { kickNotificationWorker } from '../services/notificationService.js';
 import { ORDER_STATUS_LABELS } from '../constants/statuses.js';
+import { tripAction } from '../services/tripProgress.js';
+import { resolveStatus } from '../constants/transitions.js';
 import { getCompanySettings } from '../services/companySettingsService.js';
 
 // ─── Allowed trip status transitions ─────────────────────────────────────────
@@ -51,6 +57,8 @@ const TRIP_STATUS_LABELS = {
 };
 
 // ─── LIST ─────────────────────────────────────────────────────────────────────
+import {installed as pilotInstalled,incident as pilotIncident} from '../services/revenuePilot.js';
+import {report as revenueReport,money as pilotMoney} from '../services/financeV2.js';
 export async function list(req, res) {
   const { filter = 'active', direction = '' } = req.query;
 
@@ -68,7 +76,8 @@ export async function list(req, res) {
            t.origin_border, t.dest_border, t.driver_name, t.vehicle, t.max_weight,
            COUNT(to2.order_id)              AS order_count,
            COALESCE(SUM(o.declared_weight),0) AS total_weight,
-           COALESCE(SUM(o.price_amount),0)    AS total_freight,
+           COALESCE(SUM(CASE WHEN o.price_currency='THB' THEN o.price_amount ELSE 0 END),0) AS total_freight,
+           COALESCE(SUM(CASE WHEN o.price_currency='LAK' THEN o.price_amount ELSE 0 END),0) AS freight_lak,
            COALESCE(SUM(o.cod_amount),0)      AS total_cod,
            SUM(CASE WHEN o.requires_customs=1 THEN 1 ELSE 0 END) AS customs_count
     FROM trips t
@@ -80,7 +89,18 @@ export async function list(req, res) {
     LIMIT 100
   `, params);
 
+  let pilotControl=null, pilotError=null;
+  if(res.locals.can?.viewRevenue && pilotInstalled()){
+    try{
+      const report=await revenueReport();
+      if(!report.pilot)throw Error('Revenue schema unavailable');
+      pilotControl=report.pilot.control;
+      const byTrip=new Map(report.trips.map(t=>[String(t.id),t.sums]));
+      for(const t of trips)t.revenue=byTrip.get(String(t.id));
+    }catch(error){pilotError=await pilotIncident(error,req.session.user.id,'TRIP_LIST')}
+  }
   res.render('trips/list', {
+    pilotControl,pilotMoney,pilotError,
     trips,
     title: 'รอบรถ',
     query: req.query,
@@ -93,8 +113,8 @@ export async function showCreate(req, res) {
 
   // Available orders: not assigned to any active trip, right direction, WH received
   let sql = `
-    SELECT o.id, o.job_no, o.direction, o.status,
-           o.price_amount, o.cod_amount, o.declared_weight,
+    SELECT o.id, o.job_no, o.direction, o.status, o.trip_id, o.actual_weight,
+           o.price_amount, o.price_currency, o.cod_amount, o.declared_weight,
            s.name AS sender_name, r.name AS receiver_name
     FROM orders o
     LEFT JOIN customers s ON s.id = o.sender_id
@@ -105,7 +125,7 @@ export async function showCreate(req, res) {
       WHERE t.status NOT IN ('COMPLETED','CANCELLED')
     )
     AND o.status IN ('RECEIVED_WH_TH','RECEIVED_WH_LA')
-    AND o.screening_status <> 'REJECTED'
+    AND o.trip_id IS NULL AND (o.screening_status IS NULL OR o.screening_status <> 'REJECTED')
   `;
   const params = [];
   if (direction) {
@@ -181,12 +201,13 @@ export async function create(req, res) {
       if (numericIds.length) {
         const placeholders = numericIds.map(() => '?').join(',');
         const [orders] = await conn.query(
-          `SELECT id, direction, status, screening_status,
+          `SELECT id, trip_id, direction, status, screening_status,
                   COALESCE(actual_weight,declared_weight,weight_kg,0) AS load_weight
            FROM orders WHERE id IN (${placeholders}) FOR UPDATE`,
           numericIds
         );
         if (orders.length !== numericIds.length) throw new WorkflowError('One or more orders do not exist', 404);
+        await checkAssignment(conn,orders);
         const expectedStatus = direction === 'LA_TO_TH' ? 'RECEIVED_WH_LA' : 'RECEIVED_WH_TH';
         for (const order of orders) {
           if (order.direction !== direction || order.status !== expectedStatus) {
@@ -217,7 +238,7 @@ export async function create(req, res) {
   } catch (err) {
     console.error('[Trip create]', err);
     const [availableOrders] = await pool.query(`
-      SELECT o.id, o.job_no, o.direction, o.status, o.price_amount, o.cod_amount,
+      SELECT o.id, o.job_no, o.direction, o.status, o.trip_id, o.actual_weight, o.price_amount, o.cod_amount,
              o.declared_weight, s.name AS sender_name, r.name AS receiver_name
       FROM orders o
       LEFT JOIN customers s ON s.id = o.sender_id
@@ -227,7 +248,7 @@ export async function create(req, res) {
         JOIN trips t ON t.id = to2.trip_id WHERE t.status NOT IN ('COMPLETED','CANCELLED')
       )
       AND o.status IN ('RECEIVED_WH_TH','RECEIVED_WH_LA')
-      AND o.screening_status <> 'REJECTED'
+      AND o.trip_id IS NULL AND (o.screening_status IS NULL OR o.screening_status <> 'REJECTED')
       ORDER BY o.created_at ASC
     `);
     res.render('trips/new', {
@@ -250,8 +271,8 @@ export async function detail(req, res) {
   }
 
   const [tripOrders] = await pool.query(`
-    SELECT o.id, o.job_no, o.direction, o.status,
-           o.price_amount, o.cod_amount, o.declared_weight,
+    SELECT o.id, o.job_no, o.direction, o.status, o.trip_id, o.actual_weight,
+           o.price_amount, o.price_currency, o.cod_amount, o.declared_weight,
            o.requires_customs,
            s.name AS sender_name, s.phone AS sender_phone,
            r.name AS receiver_name, r.phone AS receiver_phone
@@ -265,12 +286,13 @@ export async function detail(req, res) {
 
   // Cargo totals
   const totals = tripOrders.reduce((acc, o) => ({
-    freight:  acc.freight  + Number(o.price_amount  || 0),
+    freight: acc.freight + (o.price_currency==='THB'?Number(o.price_amount):0),
+    freightLak: acc.freightLak + (o.price_currency==='LAK'?Number(o.price_amount):0),
     cod:      acc.cod      + Number(o.cod_amount     || 0),
     weight:   acc.weight   + Number(o.declared_weight|| 0),
     customs:  acc.customs  + (o.requires_customs ? 1 : 0),
     count:    acc.count    + 1,
-  }), { freight: 0, cod: 0, weight: 0, customs: 0, count: 0 });
+  }), { freight: 0, freightLak: 0, cod: 0, weight: 0, customs: 0, count: 0 });
 
   // Partner cargo riding this trip (ร้านฝากส่ง) — separate revenue stream from
   // totals.freight (regular customer orders), so it's never folded into that
@@ -299,8 +321,8 @@ export async function detail(req, res) {
 
   // Available orders (same direction, not yet in any active trip)
   const [availableOrders] = await pool.query(`
-    SELECT o.id, o.job_no, o.direction, o.status,
-           o.price_amount, o.cod_amount, o.declared_weight,
+    SELECT o.id, o.job_no, o.direction, o.status, o.trip_id, o.actual_weight,
+           o.price_amount, o.price_currency, o.cod_amount, o.declared_weight,
            s.name AS sender_name, r.name AS receiver_name
     FROM orders o
     LEFT JOIN customers s ON s.id = o.sender_id
@@ -310,7 +332,7 @@ export async function detail(req, res) {
       JOIN trips t ON t.id = to2.trip_id WHERE t.status NOT IN ('COMPLETED','CANCELLED')
     )
     AND o.status IN ('RECEIVED_WH_TH','RECEIVED_WH_LA')
-    AND o.screening_status <> 'REJECTED'
+    AND o.trip_id IS NULL AND (o.screening_status IS NULL OR o.screening_status <> 'REJECTED')
     AND o.direction = ?
     ORDER BY o.created_at ASC
   `, [trip.direction || 'TH_TO_LA']);
@@ -332,7 +354,7 @@ export async function detail(req, res) {
     SELECT e.*, u.name as created_by_name 
     FROM expenses e
     LEFT JOIN users u ON e.created_by = u.id
-    WHERE e.trip_id = ?
+    WHERE e.trip_id = ? AND ${activeExpense}
     ORDER BY e.expense_date ASC, e.id ASC
   `, [id]);
 
@@ -359,6 +381,9 @@ export async function detail(req, res) {
   const nextStatuses = TRIP_TRANSITIONS[trip.status] || [];
 
   res.render('trips/detail', {
+    pilotMoney,
+    figures:res.locals.can.viewFinancials && trip.status!=='CANCELLED'?tripFigures(trip,tripOrders,tripExpenses):null,
+    ownerVersion:req.session.user.role==='owner'?tripVersion(trip):null,
     title: `รอบรถ ${trip.trip_no}`,
     trip,
     tripOrders,
@@ -396,14 +421,18 @@ export async function attachOrders(req, res) {
 
   try {
     await withTransaction(async (conn) => {
+      const [[lockedTrip]]=await conn.query('SELECT status,max_weight FROM trips WHERE id=? FOR UPDATE',[id]);
+      if (!['PLANNED','LOADING'].includes(lockedTrip?.status))
+        throw new WorkflowError('รอบรถถูกยกเลิกหรือออกเดินทางแล้ว',409);
       const placeholders = numericIds.map(() => '?').join(',');
       const [orders] = await conn.query(
-        `SELECT id, direction, status, screening_status,
+        `SELECT id, trip_id, direction, status, screening_status,
                 COALESCE(actual_weight,declared_weight,weight_kg,0) load_weight
          FROM orders WHERE id IN (${placeholders}) FOR UPDATE`,
         numericIds
       );
       if (orders.length !== numericIds.length) throw new WorkflowError('One or more orders do not exist', 404);
+      await checkAssignment(conn,orders);
       const expectedStatus = trip.direction === 'LA_TO_TH' ? 'RECEIVED_WH_LA' : 'RECEIVED_WH_TH';
       for (const order of orders) {
         if (order.direction !== trip.direction || order.status !== expectedStatus || order.screening_status === 'REJECTED') {
@@ -425,7 +454,7 @@ export async function attachOrders(req, res) {
       );
       const added = orders.reduce((sum, order) => sum + Number(order.load_weight || 0), 0);
       const loaded = Number(current.total) + Number(currentBookings.total);
-      if (trip.max_weight && loaded + added > Number(trip.max_weight)) {
+      if (lockedTrip.max_weight && loaded + added > Number(lockedTrip.max_weight)) {
         throw new WorkflowError('Trip capacity would be exceeded', 409);
       }
       const vals = numericIds.map(() => '(?,?)').join(',');
@@ -487,12 +516,15 @@ export async function retroactiveAttachOrders(req, res) {
 
   try {
     await withTransaction(async (conn) => {
+      const [[currentTrip]]=await conn.query('SELECT status FROM trips WHERE id=? FOR UPDATE',[id]);
+      if (currentTrip?.status!==trip.status) throw new WorkflowError('รอบรถเปลี่ยนสถานะแล้ว กรุณาโหลดหน้าใหม่',409);
       const placeholders = numericIds.map(() => '?').join(',');
       const [orders] = await conn.query(
-        `SELECT id, job_no, direction, status, screening_status FROM orders WHERE id IN (${placeholders}) FOR UPDATE`,
+        `SELECT id, trip_id, job_no, direction, status, screening_status FROM orders WHERE id IN (${placeholders}) FOR UPDATE`,
         numericIds
       );
       if (orders.length !== numericIds.length) throw new WorkflowError('One or more orders do not exist', 404);
+      await checkAssignment(conn,orders);
       const expectedStatus = trip.direction === 'LA_TO_TH' ? 'RECEIVED_WH_LA' : 'RECEIVED_WH_TH';
       for (const order of orders) {
         if (order.direction !== trip.direction || order.status !== expectedStatus || order.screening_status === 'REJECTED') {
@@ -550,7 +582,13 @@ export async function detachOrder(req, res) {
   const revertStatus = trip.direction === 'LA_TO_TH' ? 'RECEIVED_WH_LA' : 'RECEIVED_WH_TH';
   try {
     await withTransaction(async (conn) => {
-      await conn.query('DELETE FROM trip_orders WHERE trip_id=? AND order_id=?', [id, orderId]);
+      const [[currentTrip]]=await conn.query('SELECT status FROM trips WHERE id=? FOR UPDATE',[id]);
+      const [[currentOrder]]=await conn.query('SELECT status,trip_id FROM orders WHERE id=? FOR UPDATE',[orderId]);
+      if (!['PLANNED','LOADING'].includes(currentTrip?.status) || Number(currentOrder?.trip_id)!==Number(id)
+          || currentOrder.status!==order.status || !['ON_TRUCK',revertStatus].includes(currentOrder.status))
+        throw new WorkflowError('รอบรถหรือพัสดุเปลี่ยนแล้ว กรุณาโหลดหน้าใหม่',409);
+      const [detached]=await conn.query('DELETE FROM trip_orders WHERE trip_id=? AND order_id=?', [id, orderId]);
+      if (!detached.affectedRows) throw new WorkflowError('ไม่พบพัสดุในรอบนี้',409);
       if (order.status === 'ON_TRUCK') {
         // force:true bypasses the normal graph (this is a deliberate backward
         // correction, not a forward edge) but transitionOrder still throws
@@ -584,7 +622,7 @@ export async function updateStatus(req, res) {
     const [[trip]] = await pool.query('SELECT * FROM trips WHERE id = ?', [id]);
     if (!trip) return res.status(404).send('Trip not found');
 
-    const nextAllowed = TRIP_TRANSITIONS[trip.status] || [];
+    const nextAllowed = (TRIP_TRANSITIONS[trip.status] || []).filter(next => next !== 'CANCELLED');
     if (!nextAllowed.includes(status)) {
       req.session.flash = {
         type: 'error',
@@ -605,23 +643,29 @@ export async function updateStatus(req, res) {
     }
 
     let notificationOrderIds = [];
+    let kept = 0;
     await withTransaction(async (conn) => {
       const [[lockedTrip]] = await conn.query('SELECT * FROM trips WHERE id=? FOR UPDATE', [id]);
       const lockedAllowed = TRIP_TRANSITIONS[lockedTrip.status] || [];
       if (!lockedAllowed.includes(status)) throw new WorkflowError('Trip status changed; reload and retry', 409);
       const [tripOrders] = await conn.query(
-        `SELECT o.id, o.status FROM trip_orders t JOIN orders o ON o.id=t.order_id
+        `SELECT o.id, o.job_no, o.status, o.trip_id, o.direction, o.screening_status FROM trip_orders t JOIN orders o ON o.id=t.order_id
          WHERE t.trip_id=? FOR UPDATE`,
         [id]
       );
+      if (tripOrders.some(o=>Number(o.trip_id)!==Number(id)))
+        throw new WorkflowError('มีออเดอร์ที่เลขรอบไม่ตรง กรุณาตรวจรายการก่อนเปลี่ยนสถานะ',409);
       if (status === 'DEPARTED') {
-        if (!tripOrders.length) throw new WorkflowError('Cannot depart with an empty trip', 409);
-        // Driver-friendly departure: instead of blocking when parcels were not
-        // handoff-scanned, auto-load any warehouse-received orders onto the truck
-        // so the trip can leave from the button. Orders in other states are left
-        // untouched and never block departure.
-        for (const order of tripOrders) {
-          if (order.status === 'ON_TRUCK') continue;
+        const loading = tripOrders.filter(o=>tripAction(o.status,'ON_TRUCK')!=='keep');
+        kept = tripOrders.length-loading.length;
+        if (!lockedTrip.vehicle || !lockedTrip.driver_name || !loading.length)
+          throw new WorkflowError('เช็กทะเบียน คนขับ และรายการสินค้าก่อนออกรถ',409);
+        const expected = lockedTrip.direction==='LA_TO_TH'?'RECEIVED_WH_LA':'RECEIVED_WH_TH';
+        if (loading.some(o=>o.direction!==lockedTrip.direction || o.screening_status==='REJECTED' || ![expected,'ON_TRUCK'].includes(resolveStatus(o.status))))
+          throw new WorkflowError('มีสินค้าผิดเส้นทางหรือยังไม่พร้อมขึ้นรถ',409);
+        await checkAssignment(conn,tripOrders,id);
+        for (const order of loading) {
+          if (resolveStatus(order.status) === 'ON_TRUCK') continue;
           if (['RECEIVED_WH_TH', 'RECEIVED_WH_LA'].includes(order.status)) {
             await transitionOrder({
               orderId: order.id,
@@ -639,6 +683,13 @@ export async function updateStatus(req, res) {
       const toOrderStatus = TRIP_TO_ORDER_STATUS[status];
       if (toOrderStatus) {
         for (const order of tripOrders) {
+          const action = tripAction(order.status,toOrderStatus);
+          if (action === 'keep') {
+            kept++;
+            continue;
+          }
+          if (action === 'block' || order.direction !== lockedTrip.direction || order.screening_status === 'REJECTED')
+            throw new WorkflowError(`ตรวจสอบออเดอร์ ${order.job_no} (${order.status}) ก่อนเปลี่ยนสถานะรอบรถ`,409);
           await transitionOrder({
             orderId: order.id,
             toStatus: toOrderStatus,
@@ -655,7 +706,8 @@ export async function updateStatus(req, res) {
 
     req.session.flash = {
       type: 'success',
-      message: `อัปเดตรอบรถเป็น "${TRIP_STATUS_LABELS[status] || status}" สำเร็จ`,
+      message: `อัปเดตรอบรถเป็น "${TRIP_STATUS_LABELS[status] || status}" สำเร็จ` +
+        (kept ? ` · คงสถานะเดิม ${kept} รายการ` : ''),
     };
     res.redirect(`/trips/${id}`);
   } catch (err) {
@@ -675,13 +727,13 @@ export async function quickEdit(req, res) {
     req.session.flash = { type: 'error', message: 'ไม่พบรอบรถ' };
     return res.redirect('/trips');
   }
-  if (['COMPLETED','CANCELLED'].includes(trip.status)) {
+  if (lockedTrip(trip.status)) {
     req.session.flash = { type: 'error', message: 'รอบรถปิดแล้ว — ไม่สามารถแก้ไขได้' };
     return res.redirect(`/trips/${id}`);
   }
 
   await pool.query(
-    `UPDATE trips SET driver_name = ?, vehicle = ?, notes = ?, max_weight = ?, border_checkpoint = ? WHERE id = ?`,
+    `UPDATE trips SET driver_name = ?, vehicle = ?, notes = ?, max_weight = ?, border_checkpoint = ? WHERE id = ? AND status NOT IN ('CLOSED','COMPLETED','CANCELLED')`,
     [
       driver_name || trip.driver_name,
       vehicle     || trip.vehicle,
@@ -772,8 +824,8 @@ export async function printExpenses(req, res) {
     if (!trip) return res.status(404).send('Trip not found');
 
     const [tripOrders] = await pool.query(`
-      SELECT o.id, o.job_no, o.direction, o.status,
-             o.price_amount, o.cod_amount, o.declared_weight,
+      SELECT o.id, o.job_no, o.direction, o.status, o.trip_id, o.actual_weight,
+             o.price_amount, o.price_currency, o.cod_amount, o.declared_weight,
              s.name AS sender_name, r.name AS receiver_name
       FROM trip_orders to2
       JOIN orders o ON o.id = to2.order_id
@@ -787,7 +839,7 @@ export async function printExpenses(req, res) {
       SELECT e.*, u.name as created_by_name
       FROM expenses e
       LEFT JOIN users u ON e.created_by = u.id
-      WHERE e.trip_id = ?
+      WHERE e.trip_id = ? AND ${activeExpense}
       ORDER BY e.expense_date ASC, e.id ASC
     `, [id]);
 
@@ -800,7 +852,8 @@ export async function printExpenses(req, res) {
 
     // Revenue side — order freight + partner cargo (ร้านฝากส่ง) riding this
     // trip, so the printed memo shows the full picture, not just the outflow.
-    const revenueFreight = tripOrders.reduce((s, o) => s + Number(o.price_amount || 0), 0);
+    if(tripOrders.some(o=>o.price_currency!=='THB')||tripExpenses.some(e=>e.currency!=='THB'))return res.redirect('/accounting/trips?trip_id='+id);
+    const revenueFreight = tripOrders.filter(o=>String(o.trip_id)===String(id)&&!excludedOrders.includes(o.status)).reduce((s, o) => s + Number(o.price_amount || 0), 0);
     const [partnerBookings] = await pool.query(`
       SELECT sb.booking_no, sb.status, sb.grand_total_thb, sb.paid_amount_thb, fp.company_name AS partner_name
       FROM space_bookings sb JOIN freight_partners fp ON fp.id = sb.partner_id
@@ -862,7 +915,7 @@ export async function settleTrip(req, res) {
       // Revert paid_by of expenses from the old settled person back to 'คนขับรถ (สำรองจ่าย)'
       if (trip.settled_by) {
         await pool.query(
-          "UPDATE expenses SET paid_by = 'คนขับรถ (สำรองจ่าย)' WHERE trip_id = ? AND paid_by = ?",
+          "UPDATE expenses SET paid_by = 'คนขับรถ (สำรองจ่าย)' WHERE trip_id = ? AND paid_by = ? AND NOT EXISTS (SELECT 1 FROM capital_cycles c WHERE BINARY c.currency=BINARY expenses.currency AND c.state IN ('SUBMITTED','CLOSED'))",
           [id, trip.settled_by]
         );
       }
@@ -876,7 +929,7 @@ export async function settleTrip(req, res) {
       );
       // Update only driver-advanced or blank expenses of this trip to be paid by the settledPerson
       await pool.query(
-        "UPDATE expenses SET paid_by = ? WHERE trip_id = ? AND (paid_by = 'คนขับรถ (สำรองจ่าย)' OR paid_by IS NULL OR paid_by = '')",
+        "UPDATE expenses SET paid_by = ? WHERE trip_id = ? AND (paid_by = 'คนขับรถ (สำรองจ่าย)' OR paid_by IS NULL OR paid_by = '') AND NOT EXISTS (SELECT 1 FROM capital_cycles c WHERE BINARY c.currency=BINARY expenses.currency AND c.state IN ('SUBMITTED','CLOSED'))",
         [settledPerson, id]
       );
       req.session.flash = { type: 'success', message: `ตัดยอดเคลียร์จ่ายคืนสำเร็จโดย ${settledPerson}` };
@@ -899,42 +952,44 @@ export async function settleTrip(req, res) {
  */
 export async function cancelTrip(req, res) {
   const { id } = req.params;
-  const { cancel_reason = '' } = req.body;
+  const cancelAll = req.body.cancel_mode === 'all';
 
   try {
     const result = await withTransaction(async conn => {
       const [[trip]] = await conn.query('SELECT * FROM trips WHERE id=? FOR UPDATE', [id]);
       if (!trip) throw new WorkflowError('ไม่พบรอบรถ', 404, 'TRIP_NOT_FOUND');
-      if (!(TRIP_TRANSITIONS[trip.status] || []).includes('CANCELLED')) {
+      if (trip.settled_at || !(TRIP_TRANSITIONS[trip.status] || []).includes('CANCELLED')) {
         throw new WorkflowError('ยกเลิกได้เฉพาะรอบที่ยังไม่ออกรถ', 409, 'TRIP_CANNOT_CANCEL');
       }
 
       const revertStatus = trip.direction === 'LA_TO_TH' ? 'RECEIVED_WH_LA' : 'RECEIVED_WH_TH';
-      const note = `ยกเลิกรอบรถ ${trip.trip_no}${cancel_reason ? ': ' + cancel_reason : ''}`;
+      const reason = cancellationReason(req.body.cancel_reason);
+      const note = 'ยกเลิกรอบรถ ' + trip.trip_no + ' · ' + reason;
+      const [bookings] = await conn.query("SELECT 1 FROM space_bookings WHERE trip_id=? AND status <> 'CANCELLED' LIMIT 1 FOR UPDATE",[id]);
+      if (bookings.length) throw new WorkflowError('กรุณาย้ายหรือยกเลิกการจองพื้นที่ของร้านฝากส่งก่อน',409);
       const [tripOrders] = await conn.query(
-        `SELECT o.id, o.status FROM trip_orders to2
+        `SELECT o.id, o.status, o.trip_id FROM trip_orders to2
          JOIN orders o ON o.id=to2.order_id
          WHERE to2.trip_id=? FOR UPDATE`,
         [id]
       );
-      const invalid = tripOrders.find(order => ![revertStatus, 'ON_TRUCK'].includes(order.status));
+      const currentIds = tripOrders.map(o=>Number(o.id)).sort((a,b)=>a-b).join(',');
+      if (cancelAll && (!currentIds || currentIds !== req.body.expected_orders))
+        throw new WorkflowError('รายการพัสดุเปลี่ยนแล้ว กรุณาตรวจสอบใหม่',409);
+      const invalid = tripOrders.find(order => Number(order.trip_id)!==Number(id) || ![revertStatus, 'ON_TRUCK'].includes(order.status));
       if (invalid) {
         throw new WorkflowError(
-          `Order ${invalid.id} already advanced to ${invalid.status}; trip cannot be cancelled`,
+          `พัสดุ #${invalid.id} เปลี่ยนรอบหรือสถานะแล้ว กรุณาตรวจสอบก่อนยกเลิก`,
           409,
           'ORDER_ALREADY_IN_TRANSIT'
         );
       }
 
-      const [tripUpdate] = await conn.query(
-        "UPDATE trips SET status='CANCELLED' WHERE id=? AND status=?",
-        [id, trip.status]
-      );
-      if (tripUpdate.affectedRows !== 1) throw new WorkflowError('Trip changed; reload and try again', 409);
-
       const notifyOrderIds = [];
       for (const order of tripOrders) {
-        if (order.status === 'ON_TRUCK') {
+        if (cancelAll) {
+          await cancelParcel(conn, order.id, req.session.user.id, reason, trip);
+        } else if (order.status === 'ON_TRUCK') {
           await transitionOrder({
             orderId: order.id,
             toStatus: revertStatus,
@@ -956,6 +1011,12 @@ export async function cancelTrip(req, res) {
           );
         }
       }
+      const [tripUpdate] = await conn.query(
+        "UPDATE trips SET status='CANCELLED', notes=CONCAT_WS(CHAR(10),NULLIF(notes,''),?) WHERE id=? AND status=?",
+        [note + (cancelAll ? ' · ยกเลิกพัสดุ' : ' · คืนคลัง') + ' · ผู้ใช้ #' + req.session.user.id + ' · ' + new Date().toISOString(), id, trip.status]
+      );
+      if (tripUpdate.affectedRows !== 1) throw new WorkflowError('Trip changed; reload and try again', 409);
+
       return { trip, tripOrders, notifyOrderIds };
     });
     for (const orderId of result.notifyOrderIds) kickNotificationWorker(orderId);
@@ -967,12 +1028,12 @@ export async function cancelTrip(req, res) {
 
     req.session.flash = {
       type: 'success',
-      message: `ยกเลิกรอบรถ ${result.trip.trip_no} สำเร็จ — ถอดออเดอร์ ${result.tripOrders.length} รายการแล้ว`,
+      message: `ยกเลิกรอบรถ ${result.trip.trip_no} สำเร็จ · ${cancelAll ? "ยกเลิกพัสดุ" : "คืนพัสดุเข้าคลัง"} ${result.tripOrders.length} รายการแล้ว`,
     };
     res.redirect(`/trips/${id}`);
   } catch (err) {
-    console.error('[Trip cancelTrip]', err);
-    req.session.flash = { type: 'error', message: 'เกิดข้อผิดพลาด: ' + err.message };
+    if (!(err instanceof WorkflowError)) console.error('[Trip cancelTrip]', err.code);
+    req.session.flash = { type: 'error', message: err instanceof WorkflowError ? err.message : 'ยกเลิกรอบรถไม่สำเร็จ กรุณาตรวจสอบรายการอีกครั้ง' };
     res.redirect(`/trips/${id}`);
   }
 }

@@ -12,9 +12,9 @@
     <% } %>
     <div>
       <h1 class="text-2xl font-black text-white flex items-center gap-2">
-        <i class="fa-solid fa-file-invoice-dollar text-amber-400"></i> บันทึกรายจ่ายใหม่
+        <i class="fa-solid fa-file-invoice-dollar text-amber-400"></i> ลงยอดจ่าย
       </h1>
-      <p class="text-slate-400 text-sm mt-0.5">เพิ่มรายการบัญชี รายจ่าย หรือยอดเงินลงทุน</p>
+      <p class="text-slate-400 text-sm mt-0.5">เลือกแหล่งเงินที่ใช้จ่าย แล้วระบุผู้จ่ายจริง</p>
     </div>
   </div>
 
@@ -26,6 +26,22 @@
   <% } %>
 
   <form action="/expenses/create?_csrf=<%= csrfToken %>" method="POST" enctype="multipart/form-data" class="glass-panel-dark rounded-2xl border border-white/10 p-6 space-y-6">
+    <% if(backdated){ %>
+    <input type="hidden" name="backdate" value="1">
+    <input type="hidden" name="start_date" value="<%=preset.start_date%>">
+    <input type="hidden" name="end_date" value="<%=preset.end_date%>">
+    <p class="text-amber-300">ลงรายจ่ายย้อนหลังตามวันที่จ่ายจริง · แนบสลิปภายหลังได้ หมวดลงทุนเป็นเงินที่จ่ายออก หากรับเงินทุนให้ใช้ <a class="underline" href="/accounting/?mode=fund#entry">บันทึกเงินลงทุน</a></p>
+    <% if(cutoff){ %><p>ปิดถึง <%=cutoff%> · <a class="text-amber-300 underline" href="/accounting/days" target="_blank" rel="noopener">เปิดรอบก่อนลงยอดในช่วงที่ล็อก</a></p><% } %>
+    <% } %>
+    <style>.source054 input:checked+span{background:#fbbf24;color:#132237;border-color:#fbbf24}.source054 input:focus-visible+span{outline:2px solid white}</style><fieldset class="source054"><legend class="mb-3 font-bold text-white">แหล่งเงินที่ใช้จ่าย *</legend>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+      <% for(const [code,label] of Object.entries(fundingSources)){ %>
+        <label class="cursor-pointer"><input type="radio" class="peer sr-only" required name="funding_source" value="<%=code%>">
+        <span class="block text-center rounded-xl border border-slate-600 py-4 text-sm text-slate-200 peer-checked:bg-amber-400 peer-checked:text-slate-900 peer-focus-visible:ring-2"><%=label%></span></label>
+      <% } %></div>
+      <small class="text-slate-400">เลือกเงินที่นำมาจ่าย ส่วนผู้จ่ายให้กรอกชื่อคนที่จ่ายจริง</small>
+    </fieldset>
+    <input type="hidden" name="requestId" value="<%= requestId %>">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% if (selectedTrip) { %>
       <input type="hidden" name="return_to" value="trip">
@@ -33,11 +49,11 @@
 
     <!-- 1. Category -->
     <div>
-      <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">หมวดหมู่รายจ่าย (Category) *</label>
+      <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">จ่ายเรื่องไหน *</label>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <label class="relative cursor-pointer">
-          <input type="radio" name="category" value="TRIP" x-model="category" class="peer sr-only">
-          <div class="p-4 rounded-xl border border-white/10 bg-white/5 text-center peer-checked:bg-purple-500/20 peer-checked:border-purple-500/50 peer-checked:text-purple-300 transition-all">
+          <input type="radio" name="category" value="TRIP" required x-model="category" class="peer sr-only">
+          <div class="p-4 rounded-xl border border-white/10 bg-white/5 text-center peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400 peer-checked:bg-purple-500/20 peer-checked:border-purple-500/50 peer-checked:text-purple-300 transition-all">
             <i class="fa-solid fa-truck-moving text-xl mb-1 block"></i>
             <span class="font-bold text-sm">รายจ่ายรอบรถ</span>
           </div>
@@ -45,7 +61,7 @@
         
         <label class="relative cursor-pointer">
           <input type="radio" name="category" value="CAPITAL" x-model="category" class="peer sr-only">
-          <div class="p-4 rounded-xl border border-white/10 bg-white/5 text-center peer-checked:bg-emerald-500/20 peer-checked:border-emerald-500/50 peer-checked:text-emerald-300 transition-all">
+          <div class="p-4 rounded-xl border border-white/10 bg-white/5 text-center peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400 peer-checked:bg-emerald-500/20 peer-checked:border-emerald-500/50 peer-checked:text-emerald-300 transition-all">
             <i class="fa-solid fa-building text-xl mb-1 block"></i>
             <span class="font-bold text-sm">เงินลงทุน/ก่อตั้ง</span>
           </div>
@@ -53,7 +69,7 @@
         
         <label class="relative cursor-pointer">
           <input type="radio" name="category" value="ADMIN" x-model="category" class="peer sr-only">
-          <div class="p-4 rounded-xl border border-white/10 bg-white/5 text-center peer-checked:bg-blue-500/20 peer-checked:border-blue-500/50 peer-checked:text-blue-300 transition-all">
+          <div class="p-4 rounded-xl border border-white/10 bg-white/5 text-center peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400 peer-checked:bg-blue-500/20 peer-checked:border-blue-500/50 peer-checked:text-blue-300 transition-all">
             <i class="fa-solid fa-building-user text-xl mb-1 block"></i>
             <span class="font-bold text-sm">รายจ่ายออฟฟิศ</span>
           </div>
@@ -80,7 +96,7 @@
     <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
       <!-- 3. Type -->
       <div>
-        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">ประเภทรายจ่าย *</label>
+        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">จ่ายค่าอะไร *</label>
         <input type="text" name="type" required placeholder="เช่น ค่าน้ำมัน, ค่าผ่านทาง, ดาวน์รถ" list="typeSuggestions"
                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all">
         <datalist id="typeSuggestions">
@@ -108,13 +124,13 @@
           <select name="currency" 
                   id="currencySelect"
                   onchange="onCurrencyChange(this.value)"
-                  class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-3 text-amber-500 font-bold focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all w-32 shrink-0">
+                  class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-3 text-amber-500 font-bold focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all w-24 sm:w-32 shrink-0">
             <option value="THB">THB ฿</option>
             <option value="LAK">LAK ₭</option>
             <option value="USD">USD $</option>
           </select>
-          <div class="relative flex-grow">
-            <input type="number" step="0.01" min="0" name="amount" required placeholder="0.00"
+          <div class="relative flex-grow min-w-0">
+            <input type="number" step="0.01" min="0.01" inputmode="decimal" name="amount" required placeholder="0.00"
                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white font-mono font-bold focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all">
             <span id="currencySymbol" class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-sm">฿</span>
           </div>
@@ -126,16 +142,33 @@
       </div>
     </div>
 
+    <div id="expenseGate" class="text-amber-400" role="status">
+      <% for(const c of cycles){ %>
+      <div hidden data-gated="<%=c.currency%>">
+        <% if(c.state==='SUBMITTED'){ %>กำลังตรวจยอดตั้งต้น กรุณารอปิดรอบก่อนยื่นเบิก
+        <% } else if(wallets){ %><a href="/accounting/capital?currency=<%=c.currency%>#spend">ต้องอนุมัติก่อนจ่าย · ไปยื่นขอเบิก <%=c.currency%> ↗</a>
+        <% } else { %>กรุณาให้ฝ่ายการเงินยื่นขอเบิกก่อนจ่าย<% } %>
+      </div><% } %>
+    </div>
+    <% if(wallets){ %>
+    <label class="block">จ่ายจากบัญชี *
+      <select required name="wallet_id" id="expenseWallet" class="w-full bg-slate-900 rounded-xl px-4 py-3 text-white">
+        <option value="">เลือกกระเป๋าที่จ่ายจริง</option>
+        <% for(const w of wallets){ %><option data-unit="<%=w.currency%>" value="<%=w.id%>"><%=w.name%> · <%=w.currency%></option><% } %>
+      </select>
+      <small class="text-slate-400">จ่ายสดให้เลือกกระเป๋าเงินสด ระบุวัตถุประสงค์และผู้รับตามจริงในรายละเอียด พร้อมแนบหลักฐาน</small>
+    </label>
+    <% } %>
     <!-- 5. Date & Paid By -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
       <div>
-        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">วันที่จ่ายเงิน *</label>
-        <input type="date" name="expense_date" required x-model="todayDate"
+        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">จ่ายวันไหน *</label>
+        <input type="date" name="expense_date" min="2026-10-01" required max="<%=today%>" x-model="todayDate"
                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all">
       </div>
       <div>
-        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">ผู้จ่ายเงิน / ผู้ลงทุน</label>
-        <input type="text" name="paid_by" placeholder="เช่น พี่เก่ง, พี่ตุ้ย, บัญชีกลาง, คนขับ" list="payerSuggestions"
+        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">ใครจ่าย</label>
+        <input type="text" name="paid_by" value="<%=preset?.paid_by||''%>" <%=backdated?"required":""%> placeholder="เช่น พี่เก่ง, พี่ตุ้ย, บัญชีกลาง, คนขับ" list="payerSuggestions"
                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all">
         <datalist id="payerSuggestions">
           <option value="พี่เก่ง">
@@ -169,7 +202,7 @@
         <a href="/expenses" class="px-5 py-2.5 rounded-xl text-slate-300 hover:bg-white/5 font-semibold transition-all">ยกเลิก</a>
       <% } %>
       <button type="submit" class="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white px-8 py-2.5 rounded-xl font-bold shadow-lg transition-all">
-        <i class="fa-solid fa-save mr-2"></i> บันทึกข้อมูล
+        <i class="fa-solid fa-save mr-2"></i> <%=backdated?"บันทึกรายจ่ายย้อนหลัง":"ยืนยันยอดจ่าย"%>
       </button>
     </div>
   </form>
@@ -179,14 +212,32 @@
 <script>
 function expenseForm() {
   return {
-    category: '<%= selectedTrip ? "TRIP" : "CAPITAL" %>',
-    todayDate: new Date().toISOString().split('T')[0]
+    category: '<%= selectedTrip ? "TRIP" : preset?.category || "" %>',
+    todayDate: '<%=backdated ? "" : today%>'
   }
 }
 
 function onCurrencyChange(val) {
+  const gate = document.getElementById('expenseGate');
+  const canPostBackdated = <%= canPostBackdated ? 'true' : 'false' %>;
+  for (const row of gate.children) {
+    row.hidden = canPostBackdated || row.dataset.gated !== val;
+  }
+  const locked = !canPostBackdated && !!gate.querySelector('[data-gated]:not([hidden])');
+  const submit = gate.closest('form').querySelector('[type=submit]');
+  submit.disabled = locked;
+  submit.hidden = locked;
+  const wallet = document.getElementById('expenseWallet');
+  if (wallet) {
+    wallet.disabled = locked;
+    for (const option of wallet.querySelectorAll('[data-unit]')) {
+      option.disabled = option.hidden = option.dataset.unit !== val;
+    }
+    if (wallet.selectedOptions[0]?.disabled) wallet.value = '';
+  }
   const symbols = { THB: '฿', LAK: '₭', USD: '$' };
   document.getElementById('currencySymbol').textContent = symbols[val] || '฿';
   document.getElementById('usdNote').classList.toggle('hidden', val !== 'USD');
 }
+onCurrencyChange(document.getElementById('currencySelect').value);
 </script>

@@ -1,0 +1,25 @@
+﻿<style>
+.oc{max-width:1100px;margin:auto;color:#e2e8f0;line-height:1.65}.oc h1{font-size:1.55rem;font-weight:700}.oc h2,.oc summary{font-weight:700}.oc summary{cursor:pointer}.oc article,.oc details{margin:14px 0;padding:16px;background:#112339;border:1px solid #294056;border-radius:14px}.oc nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.oc a{color:#6ee7d4}.oc nav a{padding:9px 12px;background:#163842;border-radius:9px}.oc table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}.oc td,.oc th{padding:9px;border-bottom:1px solid #294056}.oc td:first-child,.oc th:first-child{text-align:left}.oc .scroll{overflow:auto;max-height:420px}.oc p{color:#b1c4da}.oc .warn{color:#fcd48c}
+</style>
+<div class="oc">
+<h1>ศูนย์ควบคุม Owner</h1>
+<p>บัญชีตั้งแต่ <%=start%> ถึง <%=today%> · <%=cutoff?'ล็อกถึง '+cutoff:'ยังไม่ได้ปิดรอบ'%></p>
+<nav><a href="/accounting/days">เปิดหรือปิดรอบ</a><a href="/expenses/new?backdate=1&amp;category=CAPITAL">ลงรายจ่ายย้อนหลัง</a><a href="/accounting/funds">ตรวจเงินลงทุน</a><a href="/accounting/history">ประวัติบัญชี</a><a href="/trips">จัดการรอบรถ</a></nav>
+<article><h2>เงินเข้าและการใช้เงิน</h2>
+<p>ทุนตามชื่อที่ตรงและมีไฟล์แนบ ส่วนค่าขนส่งใช้ยอดรับชำระของออเดอร์ในรอบ ยอดสุทธิด้านล่างไม่รวมเงินยกมา การโอน หรือรายได้อื่น</p>
+<div class="scroll"><table><thead><tr><th>แหล่งเงิน</th><th>สกุล</th><th>เงินเข้า</th><th>จ่าย</th><th>สุทธิในช่วง</th></tr></thead>
+<tbody><% for(const r of sources){ %>
+<tr><td><%=r.label%></td><td><%=r.currency%></td><td><%=r.known?money(r.incoming):'—'%></td><td><%=money(r.spent)%></td><td><%=r.known?money(r.incoming-r.spent):'—'%></td></tr>
+<% } %></tbody></table></div>
+<p class="warn">ทุนที่ยังจัดกลุ่มไม่ได้หรือไม่มีหลักฐาน <%=unassigned.length%> รายการ · การมีไฟล์แนบยังไม่ยืนยันว่าเป็นทุนจริง</p>
+</article>
+<details><summary>ตรวจรายจ่ายที่เชื่อมไม่ตรง · ก่อนเริ่มบัญชี <%=legacy%> · ตั้งแต่เริ่มบัญชีหรือไม่มีวันที่ <%=issues.length-legacy%></summary>
+<div class="scroll"><% for(const i of issues){ %><p><a href="/accounting/history?entry=<%=i.id%>">#<%=i.id%></a> · <%=i.day%> · <%=i.title%> · <%=i.amount%> <%=i.currency%> · <%=i.reason%></p><% } %></div>
+</details>
+<details><summary>ตรวจรายการกลับบัญชี · ต้องตรวจเพิ่ม <%=pairs.filter(p=>p.pair_status!=='MATCHED').length%> จาก <%=pairs.length%></summary>
+<div class="scroll"><% for(const p of pairs){ %><p>#<%=p.reversal_id%> ↔ <a href="/accounting/history?entry=<%=p.original_id%>">#<%=p.original_id||'ไม่พบ'%></a> · <%=p.amount%> <%=p.currency%> · <%=p.pair_status%></p><% } %></div>
+</details>
+<details><summary>ประวัติแก้รอบรถและออเดอร์ 20 ครั้งล่าสุด</summary>
+<% for(const c of corrections){ %><p><a href="/trips/<%=c.trip_id%>"><%=c.trip_no%></a> · <%=c.name%> · <%=c.reason%> · <%=new Date(c.recorded_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})%></p><% } %>
+</details>
+</div>
