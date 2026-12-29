@@ -2,8 +2,8 @@
   "release": "053-058 integrated",
   "sums": {
     "app.js": "b9bc2f797b1d51e0f1de64b1f129b8eee54a12b6835b0565dd1c375e7f31d843",
-    "package.json": "282669df294289b886cfb6a2c36ec49c9b512c276f709ed40e57a1858e2f691b",
-    "package-lock.json": "8282f14c4ac1af38d88bd66232f633b7e97541bdb9a78b02643d7dbbd379644d",
+    "package.json": "543b587ab4ba93ab1daf8b31bce7deaf6345088751d4c5b9c6f50118a9c9e95d",
+    "package-lock.json": "194f7880143f702349f0f02732c89dba81357ac5c4c20353eb2e980e5e42e72d",
     "src/app.js": "85a5878395fe557e1bfe13843a36dabb72f1cb2fea32889dece4580d7a0a3af9",
     "src/constants/finance.js": "7a0cc73f05aefe71d0be69fa91e5a0c8feff44d36c498125fbcad474dc061714",
     "src/middleware/financePolicy.js": "c361b4cebb7cccccd97a2645d3acf80784f0a1571a8a150329fcf2e7a069e87a",
