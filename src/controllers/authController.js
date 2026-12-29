@@ -44,7 +44,7 @@ export async function login(req, res) {
       ? await bcrypt.compare(password, user.password_hash)
       : await bcrypt.compare(password, dummyHash).then(() => false);
 
-    if (!user || !ok) {
+    if (!user || !user.role || !ok) {
       recordLoginAttempt(ip, false); // increment fail counter
       return res.render('auth/login', {
         flash: { type: 'error', message: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' },

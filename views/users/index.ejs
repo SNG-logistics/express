@@ -1,225 +1,66 @@
-<div class="max-w-7xl mx-auto space-y-6">
-
-    <!-- Header -->
-    <div class="flex items-center justify-between">
-        <div>
-            <h1 class="text-3xl font-black text-white">จัดการผู้ใช้งาน (User Management)</h1>
-            <p class="text-slate-400 mt-1">เพิ่ม ลบ และแก้ไขสิทธิ์การเข้าใช้งานระบบ</p>
-        </div>
-        <button onclick="document.getElementById('addUserModal').classList.remove('hidden')"
-            class="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-lg font-bold shadow-lg transition-all flex items-center gap-2">
-            <i class="fa-solid fa-user-plus"></i> เพิ่มผู้ใช้งาน
-        </button>
-    </div>
-
-    <% if (flash && flash.message) { %>
-        <div
-            class="p-4 rounded-xl <%= flash.type === 'error' ? 'bg-red-500/10 text-red-200 border-red-500/20' : 'bg-emerald-500/10 text-emerald-200 border-emerald-500/20' %> border flex items-center gap-3">
-            <i class="fa-solid <%= flash.type === 'error' ? 'fa-circle-exclamation' : 'fa-circle-check' %>"></i>
-            <%= flash.message %>
-        </div>
-        <% } %>
-
-            <!-- User List -->
-            <div class="glass-panel-dark rounded-xl overflow-hidden border border-white/5">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="bg-white/5 border-b border-white/10 text-slate-300 text-xs uppercase tracking-wider">
-                            <th class="p-4 font-bold">Username</th>
-                            <th class="p-4 font-bold">ชื่อ-นามสกุล</th>
-                            <th class="p-4 font-bold">Role</th>
-                            <th class="p-4 font-bold">Status</th>
-                            <th class="p-4 font-bold text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-white/5 text-sm">
-                        <% users.forEach(u=> { %>
-                            <tr class="hover:bg-white/5 transition-colors group">
-                                <td class="p-4 font-bold text-white">
-                                    <%= u.username %>
-                                </td>
-                                <td class="p-4 text-slate-300">
-                                    <%= u.name %>
-                                </td>
-                                <td class="p-4">
-                                    <span class="px-2 py-1 rounded text-[10px] font-bold uppercase border border-white/10 
-              <%= u.role === 'owner' ? 'bg-yellow-500/10 text-yellow-300 border-yellow-400/30' :
-                  u.role === 'admin' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' :
-                  u.role === 'manager' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' :
-                  u.role === 'accounting' ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' :
-                  u.role === 'finance' ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20' :
-                  u.role === 'dispatcher' ? 'bg-purple-500/10 text-purple-400 border-purple-500/20' : 
-                  u.role === 'warehouse_th' ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' :
-                  u.role === 'warehouse_la' ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' :
-                  u.role === 'customs' ? 'bg-fuchsia-500/10 text-fuchsia-400 border-fuchsia-500/20' :
-                  u.role === 'branch_operator' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
-                  u.role === 'driver_support' ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20' :
-                  u.role === 'customer_service' ? 'bg-pink-500/10 text-pink-400 border-pink-500/20' :
-                  u.role === 'rider' ? 'bg-orange-500/10 text-orange-400 border-orange-500/20' :
-                  'bg-slate-500/10 text-slate-400 border-slate-500/20' %>">
-                                        <%= u.role %>
-                                    </span>
-                                </td>
-                                <td class="p-4">
-                                    <span class="px-2 py-1 rounded-full text-[10px] font-bold 
-              <%= u.status === 'active' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400' %>">
-                                        <%= u.status %>
-                                    </span>
-                                </td>
-                                <td class="p-4 text-right flex items-center justify-end gap-2">
-                                    <!-- Reset Password Button -->
-                                    <button onclick="openResetModal('<%= u.id %>', '<%= u.username %>')"
-                                        class="text-slate-400 hover:text-amber-400 transition-colors p-2 rounded hover:bg-white/5"
-                                        title="Reset Password">
-                                        <i class="fa-solid fa-key"></i>
-                                    </button>
-
-                                    <!-- Delete Button -->
-                                    <% if (user.id !==u.id) { %>
-                                        <form action="/users/<%= u.id %>/delete" method="POST"
-                                            onsubmit="return confirm('ยืนยันการลบผู้ใช้งาน <%= u.username %>?');"
-                                            class="inline">
-                                            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                                            <button
-                                                class="text-slate-400 hover:text-red-400 transition-colors p-2 rounded hover:bg-white/5"
-                                                title="Delete User">
-                                                <i class="fa-solid fa-trash"></i>
-                                            </button>
-                                        </form>
-                                        <% } %>
-                                </td>
-                            </tr>
-                            <% }) %>
-                    </tbody>
-                </table>
-            </div>
-
-</div>
-
-<!-- Add User Modal -->
-<div id="addUserModal"
-    class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div
-        class="bg-slate-900 border border-white/10 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-fade-in-up">
-        <div class="p-6 border-b border-white/10 flex justify-between items-center">
-            <h3 class="text-xl font-bold text-white">เพิ่มผู้ใช้งานใหม่</h3>
-            <button onclick="document.getElementById('addUserModal').classList.add('hidden')"
-                class="text-slate-400 hover:text-white">
-                <i class="fa-solid fa-xmark text-xl"></i>
-            </button>
-        </div>
-        <form action="/users" method="POST" class="p-6 space-y-4">
-            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-
-            <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Username</label>
-                <input type="text" name="username" required
-                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Password</label>
-                <input type="password" name="password" required
-                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">ชื่อ-นามสกุล</label>
-                <input type="text" name="name" required
-                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">เบอร์โทร (จำเป็นสำหรับ Rider)</label>
-                <input type="text" name="phone"
-                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Role</label>
-                <select name="role"
-                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500">
-                    <% if (user.role === 'owner') { %>
-                        <option value="owner">Owner (เจ้าของระบบ - เห็น/ทำได้ทุกอย่าง)</option>
-                    <% } %>
-                    <% if (user.role === 'owner' || user.role === 'admin') { %>
-                        <option value="admin">Admin (ผู้ดูแลระบบสูงสุด)</option>
-                        <option value="manager">Manager (ผู้จัดการร้าน/สาขา)</option>
-                    <% } %>
-                    <option value="finance">Finance (การเงิน รับชำระ COD)</option>
-                    <option value="accounting">Accounting (บัญชี - อ่านรายงานการเงิน/ผู้ร่วมลงทุน)</option>
-                    <option value="dispatcher">Dispatcher (ฝ่ายจัดรถ/แอดมินสาขาหลัก)</option>
-                    <option value="warehouse_th">Warehouse TH (คลังสินค้าฝั่งไทย - สแกนรับพัสดุ)</option>
-                    <option value="warehouse_la">Warehouse LA (คลังสินค้าฝั่งลาว - สแกนรับลงคลัง)</option>
-                    <option value="customs">Customs (ฝ่ายพิธีการศุลกากร - อัปเดตข้ามแดน)</option>
-                    <option value="branch_operator">Branch Operator (พนักงานสาขาย่อย - รับส่งพัสดุ)</option>
-                    <option value="driver_support">Driver (พนักงานขับรถขนส่ง - เก็บ COD หน้างาน)</option>
-                    <option value="staff" selected>Staff (พนักงานทั่วไป/รับออเดอร์หน้าเคาน์เตอร์)</option>
-                    <option value="customer_service">Customer Service (บริการลูกค้า - ดูสถานะพัสดุ)</option>
-                    <option value="rider">Rider (พนักงานส่งพัสดุย่อย/Last-mile)</option>
-                    <option value="crm_admin">CRM Admin</option>
-                    <option value="crm_supervisor">CRM Supervisor</option>
-                    <option value="crm_agent">CRM Agent</option>
-                    <option value="sales_agent">Sales Agent</option>
-                    <option value="logistics_support">Logistics Support</option>
-                    <option value="finance_support">Finance Support</option>
-                </select>
-            </div>
-
-            <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">สาขา (จำเป็นสำหรับ Branch Operator/Rider)</label>
-                <select name="branch_id"
-                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500">
-                    <option value="">-- ไม่ผูกสาขา --</option>
-                    <% (branches || []).forEach(branch => { %>
-                      <option value="<%= branch.id %>"><%= branch.branch_code %> — <%= branch.name %></option>
-                    <% }) %>
-                </select>
-            </div>
-
-            <div class="pt-4 flex justify-end gap-3">
-                <button type="button" onclick="document.getElementById('addUserModal').classList.add('hidden')"
-                    class="px-4 py-2 rounded-lg text-slate-300 hover:bg-white/5 transition-colors font-medium">Cancel</button>
-                <button type="submit"
-                    class="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2 rounded-lg font-bold shadow-lg transition-all">Create
-                    User</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- Reset Password Modal -->
-<div id="resetModal"
-    class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-white/10 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
-        <div class="p-6 border-b border-white/10">
-            <h3 class="text-xl font-bold text-white">Reset Password</h3>
-            <p class="text-slate-400 text-sm mt-1">สำหรับ user: <span id="resetUsername"
-                    class="text-indigo-400 font-mono"></span></p>
-        </div>
-        <form id="resetForm" method="POST" class="p-6 space-y-4">
-            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-
-            <div>
-                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">New Password</label>
-                <input type="password" name="new_password" required placeholder="Enter new password"
-                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500">
-            </div>
-
-            <div class="pt-2 flex justify-end gap-3">
-                <button type="button" onclick="document.getElementById('resetModal').classList.add('hidden')"
-                    class="px-4 py-2 rounded-lg text-slate-300 hover:bg-white/5 transition-colors font-medium">Cancel</button>
-                <button type="submit"
-                    class="bg-amber-600 hover:bg-amber-500 text-white px-6 py-2 rounded-lg font-bold shadow-lg transition-all">Reset</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<script>
-    function openResetModal(id, username) {
-        document.getElementById('resetUsername').textContent = username;
-        document.getElementById('resetForm').action = '/users/' + id + '/reset-password';
-        document.getElementById('resetModal').classList.remove('hidden');
-    }
-</script>
+﻿<%
+const owner=user.role==='owner';
+const unassigned=users.filter(u=>!u.role).length;
+const active=users.filter(u=>u.status==='active').length;
+const labels={owner:'เจ้าของระบบ',admin:'ผู้ดูแลระบบ',staff:'พนักงาน',accounting:'บัญชี',finance:'การเงิน',manager:'ผู้จัดการ',warehouse_th:'คลังไทย',warehouse_la:'คลังลาว',rider:'ไรเดอร์',branch_operator:'พนักงานสาขา',dispatcher:'จัดส่ง',customs:'ศุลกากร',customer_service:'บริการลูกค้า',driver_support:'ดูแลคนขับ'};
+%>
+<link rel="stylesheet" href="/css/users.css">
+<section id="staff">
+<header><h1>จัดการผู้ใช้งาน</h1><button type="button" data-open="create">＋ เพิ่มผู้ใช้</button></header>
+<% if(flash?.message){ %><p role="alert" class="<%= flash.type==='error'?'warn':'' %>"><%= flash.message %></p><% } %>
+<nav aria-label="กรองผู้ใช้">
+<% for(const [key,text,n] of [['all','ทั้งหมด',users.length],['active','เปิดใช้งาน',active],['inactive','ปิดใช้งาน',users.length-active],['missing','ยังไม่มีสิทธิ์',unassigned]]){ %>
+<button type="button" data-filter="<%= key %>" aria-pressed="<%= key==='all' %>"><%= text %> · <%= n %></button>
+<% } %>
+</nav>
+<% if(unassigned){ %><p class="warn">พบ <%= unassigned %> บัญชีที่ยังไม่มีสิทธิ์ ให้ Owner ตรวจสอบก่อนกำหนดบทบาท</p><% } %>
+<input type="search" aria-label="ค้นหาผู้ใช้" placeholder="ค้นหาชื่อ บัญชี สาขา หรือบทบาท">
+<% for(const u of users){
+ const self=String(u.id)===String(user.id);
+ const manage=owner || (u.role && u.role!=='owner');
+%>
+<article data-status="<%= u.status %>" data-missing="<%= !u.role %>">
+<div><strong><%= u.name %></strong><small><%= u.username %><%= self?' · คุณ':'' %></small></div>
+<div class="<%= u.role?'':'warn' %>"><%= labels[u.role] || u.role || 'ยังไม่มีสิทธิ์' %><small><%= u.role %> · <%= u.branch_name || 'ไม่ระบุสาขา' %></small></div>
+<span class="<%= u.status==='active'?'on':'' %>"><%= u.status==='active'?'เปิดใช้งาน':'ปิดใช้งาน' %></span>
+<footer>
+<% if(owner&&!self){ %><button data-open="edit-<%= u.id %>">แก้ไข</button><% } %>
+<% if(manage){ %><button data-open="reset-<%= u.id %>">ตั้งรหัสใหม่</button>
+<% if(!self && u.status==='active'){ %><button class="warn" data-open="disable-<%= u.id %>">ปิดบัญชี</button><% } %>
+<% } %>
+</footer></article>
+<% } %>
+<p id="noStaff" <%= users.length?'hidden':'' %>>ไม่พบผู้ใช้งาน</p>
+<% for(const u of [null,...users]){
+ const self=u&&String(u.id)===String(user.id);
+ const modes=!u?['create']:[...(owner&&!self?['edit']:[]),...(owner||(u.role&&u.role!=='owner')?['reset',...(!self&&u.status==='active'?['disable']:[])]:[])];
+ for(const mode of modes){
+ const suffix={reset:'reset-password',edit:'edit',disable:'delete'}[mode];
+ const title={create:'เพิ่มผู้ใช้',edit:'แก้ไขผู้ใช้',reset:'ตั้งรหัสผ่านใหม่',disable:'ปิดบัญชี'}[mode];
+%>
+<dialog id="<%= u?mode+'-'+u.id:mode %>" aria-label="<%= title %>">
+<form method="post" action="<%= u?'/users/'+u.id+'/'+suffix:'/users' %>">
+<input type="hidden" name="_csrf" value="<%= csrfToken %>">
+<h2><%= title %> <%= u?.username || '' %></h2>
+<% if(!u){ %><label>ชื่อผู้ใช้<input required name="username" autocomplete="off" maxlength="50"></label><% } %>
+<% if(mode==='reset'||!u){ %><label>รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)<input required type="password" autocomplete="new-password" minlength="8" name="<%= u?'new_password':'password' %>"></label><% } %>
+<% if(mode==='edit'||!u){ %>
+<label>ชื่อที่แสดง<input required name="name" maxlength="100" value="<%= u?.name||'' %>"></label>
+<label>โทรศัพท์<input name="phone" type="tel" maxlength="30" value="<%= u?.phone||'' %>"></label>
+<label>บทบาท<select required name="role"><option value="">เลือกบทบาท</option>
+<% for(const r of allowedRoles){if(u && (r==='owner')!==(u.role==='owner')) continue; %>
+<option value="<%= r %>" <%= u?.role===r?'selected':'' %>><%= labels[r]||r %> (<%= r %>)</option><% } %></select></label>
+<label>สาขา<select name="branch_id"><option value="">ไม่ระบุสาขา</option>
+<% if(u?.branch_id&&!branches.some(b=>String(b.id)===String(u.branch_id))){ %><option selected value="<%= u.branch_id %>">สาขาเดิมปิดอยู่ กรุณาเลือกใหม่</option><% } %>
+<% for(const b of branches){ %><option value="<%= b.id %>" <%= String(b.id)===String(u?.branch_id)?'selected':'' %>><%= b.name %></option><% } %></select></label>
+<small>พนักงานสาขาและไรเดอร์ใหม่ต้องเลือกสาขา ไรเดอร์ต้องระบุเบอร์โทร</small>
+<% if(u){ %><label>สถานะ<select name="status" required>
+<option value="inactive" <%= u.status==='inactive'?'selected':'' %>>ปิดใช้งาน</option>
+<option value="active" <%= u.status==='active'?'selected':'' %>>เปิดใช้งาน</option>
+</select></label><% } } %>
+<% if(u){ %><p><%= mode==='disable'?'ผู้ใช้จะเข้าไม่ได้ ประวัติเดิมยังอยู่':'เมื่อบันทึก ผู้ใช้ต้องเข้าสู่ระบบใหม่' %></p><% } %>
+<footer><button type="button" data-close>ยกเลิก</button><button type="submit"><%= mode==='disable'?'ยืนยันปิดบัญชี':'บันทึก' %></button></footer>
+</form></dialog>
+<% }} %>
+</section>
+<script src="/js/users.js" defer></script>

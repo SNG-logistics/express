@@ -1,0 +1,20 @@
+#staff{max-width:1120px;margin:auto;padding:clamp(10px,2vw,26px);color:#e2e8f0;background:#101b30;border-radius:18px}
+#staff [hidden]{display:none}
+#staff :is(header,nav,footer){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#staff header{justify-content:space-between}
+#staff :is(h1,h2){font-size:1.3rem;font-weight:700;overflow-wrap:anywhere}
+#staff :is(nav,p){margin:16px 0}
+#staff :is(button,select,input){background:#1c304b;color:#f1f5f9;padding:10px 13px;border-radius:10px;border:1px solid #405470;min-height:44px;font:inherit}
+#staff :is(select,input){display:block;width:100%;margin:5px 0 12px}
+#staff :is(button[aria-pressed=true],button[type=submit],header button){background:#036b69;border-color:#2dd4bf}
+#staff button:hover{border-color:#67e8f9}
+#staff article{display:grid;grid-template-columns:1fr 1fr auto minmax(245px,auto);align-items:center;gap:12px;border-top:1px solid #334155;padding:16px 0;overflow-wrap:anywhere}
+#staff small{display:block;color:#b6c7da}
+#staff .warn{color:#fecb86}
+#staff .on{color:#5eead4}
+#staff footer{justify-content:end;font-size:.875rem}
+#staff dialog{margin:auto;width:min(460px,94vw);max-height:90dvh;overflow:auto;background:#101b30;color:inherit;padding:22px;border-radius:16px;border:1px solid #405470}
+#staff dialog::backdrop{background:#020617bf}
+#staff dialog :is(label,footer){display:block;margin-top:14px}
+#staff dialog footer{display:flex}
+@media(max-width:880px){#staff article{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#staff footer{grid-column:1/-1;justify-content:start}}
